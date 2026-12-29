@@ -1,6 +1,6 @@
 use crate::components::{Shell, TitleHeader};
 use dioxus::prelude::*;
-use sprout_core::catalog::{self, Listing};
+use sprout_core::catalog::{self, Listing, Problem};
 use std::rc::Rc;
 
 /// Showing thousands of cards at once is slow.
@@ -80,7 +80,7 @@ fn Listings(listings: ReadSignal<Rc<[Listing]>>) -> Element {
                 key: "{search}",
                 class: "flex-1 min-h-0 overflow-y-auto rounded-box border border-base-content/20 bg-base-300 p-3",
                 div {
-                    class: "grid grid-cols-3 gap-3",
+                    class: "grid grid-cols-[repeat(auto-fill,minmax(17rem,1fr))] gap-3",
                     for i in matches.read().iter().copied().take(limit()) {
                         Card { key: "{i}", listing: listings.read()[i].clone() }
                     }
@@ -100,18 +100,60 @@ fn Listings(listings: ReadSignal<Rc<[Listing]>>) -> Element {
     }
 }
 
+/// Links open in the default browser.
 #[component]
 fn Card(listing: Listing) -> Element {
-    rsx! {
+    let page = listing.page();
+    let problem = listing.problem().map(|problem| match problem {
+        Problem::Broken => ("Broken", "badge-error"),
+        Problem::UnofficialUpdate => ("Unofficial fix", "badge-warning"),
+        Problem::Replaced => ("Replaced", "badge-warning"),
+        Problem::Abandoned => ("Abandoned", "badge-error"),
+        Problem::Obsolete => ("Not needed", "badge-warning"),
+    });
+    // Names and notes can be too long for the card.
+    let title = match listing.note() {
+        Some(note) => format!("{}\n{note}", listing.name),
+        None => listing.name.clone(),
+    };
+
+    let body = rsx! {
         div {
-            class: "card card-sm card-border bg-base-100 text-base-content h-24 min-w-0",
-            title: "{listing.name}",
+            class: "card-body justify-between min-w-0",
             div {
-                class: "card-body justify-between min-w-0",
-                h2 { class: "card-title leading-snug line-clamp-2", "{listing.name}" }
-                p { class: "grow-0 opacity-60 truncate", "{listing.author}" }
+                h2 {
+                    class: "font-semibold text-base leading-snug line-clamp-2",
+                    "{listing.main_name()}"
+                }
+                p { class: "text-xs text-base-content/60 truncate", "{listing.author}" }
+            }
+            div {
+                class: "flex flex-row items-center justify-between gap-2 text-xs",
+                if let Some(page) = &page {
+                    span { class: "text-base-content/80 group-hover:underline", "{page.site} ↗" }
+                } else {
+                    span { class: "text-base-content/60", "No page" }
+                }
+                if let Some((label, color)) = problem {
+                    span { class: "badge badge-sm font-semibold {color}", "{label}" }
+                }
             }
         }
+    };
+    let class = "group card card-sm card-border bg-base-100 text-base-content h-32 min-w-0";
+
+    match page {
+        Some(page) => rsx! {
+            a {
+                class: "{class} transition-colors hover:border-primary focus-visible:border-primary",
+                href: page.url,
+                title,
+                {body}
+            }
+        },
+        None => rsx! {
+            div { class, title, {body} }
+        },
     }
 }
 
