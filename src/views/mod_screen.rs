@@ -2,14 +2,13 @@ use crate::{AppState, components::TitleHeader, launch_config, views::DownloadWin
 use dioxus::{desktop::window, prelude::*};
 use rfd::AsyncFileDialog;
 use sprout_core::{ModId, ModLibrary, Result, Scan, Update, Updates, updates};
-use std::collections::HashSet;
+use std::{collections::HashSet, time::Duration};
 
 /// The mods on screen and what's happening to them.
 #[derive(Clone, Copy, PartialEq)]
 struct ModList {
     scan: Signal<Scan>,
     selected: Signal<HashSet<ModId>>,
-    busy: Signal<bool>,
     /// `None` until the user checks for updates.
     updates: Signal<Option<Updates>>,
     checking: Signal<bool>,
@@ -47,27 +46,32 @@ impl ModList {
     }
 
     /// Runs file operations off the UI thread, then shows what changed.
-    async fn run(
-        mut self,
+    async fn run<T: Send + 'static>(
+        self,
         state: AppState,
-        work: impl FnOnce(&ModLibrary) -> Vec<Result<()>> + Send + 'static,
-    ) {
+        work: impl FnOnce(&ModLibrary) -> Vec<Result<T>> + Send + 'static,
+    ) -> Vec<T> {
         let Some(library) = state.library() else {
-            return;
+            return vec![];
         };
-        self.busy.set(true);
+        let mut done = vec![];
+        state.set_busy(true);
         match tokio::task::spawn_blocking(move || work(&library)).await {
             Ok(results) => {
-                state.report(
-                    results
-                        .into_iter()
-                        .filter_map(|r| Some(r.err()?.to_string())),
-                );
+                let mut errors = vec![];
+                for result in results {
+                    match result {
+                        Ok(value) => done.push(value),
+                        Err(e) => errors.push(e.to_string()),
+                    }
+                }
+                state.report(errors);
             }
             Err(e) => state.report([e.to_string()]),
         }
         self.rescan(state);
-        self.busy.set(false);
+        state.set_busy(false);
+        done
     }
 
     async fn check_for_updates(mut self, state: AppState) {
@@ -82,18 +86,18 @@ impl ModList {
         self.checking.set(false);
     }
 
-    /// Like [`Self::run`], for each selected mod. One failing doesn't stop
-    /// the others.
-    async fn run_for_selected(
-        self,
-        state: AppState,
-        work: impl Fn(&ModLibrary, &ModId) -> Result<()> + Send + 'static,
-    ) {
-        let ids = self.selected_ids();
-        self.run(state, move |library| {
-            ids.iter().map(|id| work(library, id)).collect()
-        })
-        .await;
+    /// Selected mods stay selected.
+    async fn set_enabled(mut self, state: AppState, ids: Vec<ModId>, enabled: bool) {
+        let selected = self.selected.peek().clone();
+        let moved = self
+            .run(state, move |library| {
+                let ids = ids.into_iter();
+                ids.map(|id| Ok((library.set_enabled(&id, enabled)?, id)))
+                    .collect()
+            })
+            .await;
+        let moved = moved.into_iter().filter(|(_, old)| selected.contains(old));
+        self.selected.write().extend(moved.map(|(new, _)| new));
     }
 }
 
@@ -103,7 +107,6 @@ pub fn ModScreen() -> Element {
     let list = ModList {
         scan: use_signal(Scan::default),
         selected: use_signal(HashSet::new),
-        busy: use_signal(|| false),
         updates: use_signal(|| None),
         checking: use_signal(|| false),
     };
@@ -112,29 +115,27 @@ pub fn ModScreen() -> Element {
     rsx! {
         TitleHeader { sub_title: "Mod List" }
         div {
-            class: "overflow-y-auto flex flex-row flex-grow",
-            div { // left: mods table
-                class: "w-3/4 h-full flex flex-col gap-4 p-5",
-                div {
-                    class: "flex flex-row flex-wrap justify-between gap-x-4 text-sm text-base-content/60",
-                    SmapiVersion { list }
-                    UpdateSummary { list }
-                }
-                ModTable { list }
-                Problems { list }
-                Unchecked { list }
-            }
-            Controls { list }
+            class: "flex-1 min-h-0 flex flex-col gap-3 px-5 pt-1 pb-4",
+            Toolbar { list }
+            ModTable { list }
+            Problems { list }
+            Unchecked { list }
+        }
+        div {
+            class: "flex flex-row items-center gap-5 plank px-5 py-3 bg-base-300 border-t border-base-content/20",
+            div { class: "flex-1 min-w-0", Selection { list } }
+            SmapiVersion { list }
+            PlayButton {}
         }
     }
 }
 
+/// Ways to get mods and updates.
 #[component]
-fn Controls(list: ModList) -> Element {
+fn Toolbar(list: ModList) -> Element {
     let state = use_context::<AppState>();
-    let mut confirming_delete = use_signal(|| false);
-    let busy = (list.busy)();
-    let nothing_to_do = busy || list.selected.read().is_empty();
+    let busy = state.is_busy();
+    let checking = (list.checking)();
 
     let import = move |_| async move {
         let picked = AsyncFileDialog::new()
@@ -145,6 +146,55 @@ fn Controls(list: ModList) -> Element {
         list.run(state, move |library| vec![library.import_zip(file.path())])
             .await;
     };
+
+    rsx! {
+        div {
+            class: "flex flex-row items-center gap-2",
+            button {
+                class: "btn btn-sm h-9 btn-quiet",
+                onclick: |_| {
+                    window().new_window(VirtualDom::new(DownloadWindow), launch_config());
+                },
+                Icon { name: "search" }
+                "Download Mods"
+            }
+            button {
+                class: "btn btn-sm h-9 btn-quiet",
+                disabled: busy || checking,
+                onclick: move |_| list.check_for_updates(state),
+                if checking {
+                    span { class: "loading loading-spinner loading-xs" }
+                } else {
+                    Icon { name: "refresh" }
+                }
+                "Check for Updates"
+            }
+            button {
+                class: "btn btn-sm h-9 btn-tint tint-primary",
+                disabled: busy,
+                onclick: import,
+                Icon { name: "place_item" }
+                "Import"
+            }
+            if busy {
+                span { class: "loading loading-spinner loading-sm text-base-content/60" }
+            }
+            div {
+                class: "flex-1 text-right text-sm text-base-content/60",
+                UpdateSummary { list }
+            }
+        }
+    }
+}
+
+/// What can be done with the selected mods.
+#[component]
+fn Selection(list: ModList) -> Element {
+    let state = use_context::<AppState>();
+    let mut confirming_delete = use_signal(|| false);
+    let busy = state.is_busy();
+    let count = list.selected.read().len();
+
     let export = move |_| async move {
         let ids = list.selected_ids();
         let picked = AsyncFileDialog::new()
@@ -159,86 +209,102 @@ fn Controls(list: ModList) -> Element {
         .await;
     };
 
+    if count == 0 {
+        return rsx! {
+            p { class: "text-sm text-base-content/60", "Select mods to change several at once" }
+        };
+    }
+    let separator = rsx! {
+        span { class: "w-px h-3 bg-base-content/20" }
+    };
     rsx! {
         div {
-            class: "w-1/4 flex flex-col p-5 gap-4",
-            p { class: "text-xs text-base-content opacity-50 font-black", "CONTROLS" }
-
-            div {
-                class: "flex flex-col gap-2",
-                button {
-                    class: "btn btn-primary",
-                    disabled: nothing_to_do,
-                    onclick: move |_| list.run_for_selected(state, |lib, id| lib.set_enabled(id, true)),
-                    "Enable"
-                }
-                button {
-                    class: "btn btn-primary",
-                    disabled: nothing_to_do,
-                    onclick: move |_| list.run_for_selected(state, |lib, id| lib.set_enabled(id, false)),
-                    "Disable"
-                }
-                button {
-                    class: "btn btn-error btn-outline",
-                    disabled: nothing_to_do,
-                    onclick: move |_| confirming_delete.set(true),
-                    "Delete"
-                }
-            }
-
-            div {
-                class: "flex flex-col gap-2",
-                button {
-                    class: "btn btn-primary",
-                    onclick: |_| {
-                        window().new_window(VirtualDom::new(DownloadWindow), launch_config());
-                    },
-                    "Download Mods"
-                }
-                button {
-                    class: "btn btn-primary",
-                    disabled: busy || (list.checking)(),
-                    onclick: move |_| list.check_for_updates(state),
-                    if (list.checking)() {
-                        span { class: "loading loading-spinner loading-sm" }
-                    }
-                    "Check for Updates"
-                }
-            }
-
-            div {
-                class: "flex flex-col gap-2",
-                button { class: "btn btn-primary", disabled: busy, onclick: import, "Import Mods" }
-                button {
-                    class: "btn btn-primary",
-                    disabled: nothing_to_do,
-                    onclick: export,
-                    "Export Mods"
-                }
-            }
-
+            class: "flex flex-row items-center gap-2",
+            p { class: "mr-1 text-sm text-base-content/60 whitespace-nowrap", "{count} selected" }
             button {
-                class: "btn btn-ghost",
+                class: "btn btn-sm h-9 btn-tint tint-success",
                 disabled: busy,
-                onclick: |_| {
-                    navigator().push("/import");
-                },
-                "Change Game Folder"
+                onclick: move |_| list.set_enabled(state, list.selected_ids(), true),
+                "Enable"
             }
-            if busy {
-                span { class: "loading loading-spinner self-center" }
+            button {
+                class: "btn btn-sm h-9 btn-tint tint-error",
+                disabled: busy,
+                onclick: move |_| list.set_enabled(state, list.selected_ids(), false),
+                "Disable"
+            }
+            {separator.clone()}
+            button {
+                class: "btn btn-sm h-9 btn-tint tint-primary",
+                disabled: busy,
+                onclick: export,
+                "Export"
+            }
+            {separator}
+            button {
+                class: "btn btn-sm h-9 btn-tint tint-error",
+                disabled: busy,
+                onclick: move |_| confirming_delete.set(true),
+                Icon { name: "delete" }
+                "Delete"
             }
         }
         if confirming_delete() {
             ConfirmDelete {
                 names: selected_names(list),
                 on_cancel: move |()| confirming_delete.set(false),
-                on_confirm: move |()| {
+                on_confirm: move |()| async move {
                     confirming_delete.set(false);
-                    list.run_for_selected(state, ModLibrary::trash)
+                    let ids = list.selected_ids();
+                    list.run(state, move |library| {
+                        ids.iter().map(|id| library.trash(id)).collect()
+                    })
+                    .await;
                 },
             }
         }
+    }
+}
+
+#[component]
+fn PlayButton() -> Element {
+    let state = use_context::<AppState>();
+    let mut starting = use_signal(|| false);
+
+    let play = move |_| async move {
+        let Some(game) = state.game() else { return };
+        starting.set(true);
+        let result = tokio::task::spawn_blocking(move || game.launch()).await;
+        match result {
+            // The game takes a while to appear, so this invites a second click.
+            Ok(Ok(())) => tokio::time::sleep(Duration::from_secs(5)).await,
+            Ok(Err(e)) => state.report([e.to_string()]),
+            Err(e) => state.report([e.to_string()]),
+        }
+        starting.set(false);
+    };
+
+    rsx! {
+        button {
+            class: "btn btn-primary h-11 min-w-32 text-lg",
+            // Moving mods while SMAPI loads them would break them.
+            disabled: starting() || state.is_busy(),
+            onclick: play,
+            if starting() {
+                span { class: "loading loading-spinner loading-sm" }
+                "Starting"
+            } else {
+                Icon { name: "play_arrow" }
+                "Play"
+            }
+        }
+    }
+}
+
+#[component]
+fn Icon(name: &'static str) -> Element {
+    rsx! {
+        span { class: "material-symbols-outlined button-icon", "aria-hidden": true, "{name}" }
     }
 }
 
@@ -293,16 +359,18 @@ fn SmapiVersion(list: ModList) -> Element {
         found.or(smapi.known_update.as_ref())
     });
     rsx! {
-        p {
+        div {
+            class: "flex flex-col items-end gap-0.5 text-sm text-base-content/60 whitespace-nowrap",
             if let Some(smapi) = &scan.smapi {
-                "Installed SMAPI version: "
-                span { class: "font-semibold text-base-content", "{smapi.version}" }
+                p {
+                    "SMAPI "
+                    span { class: "font-semibold text-base-content", "{smapi.version}" }
+                }
                 if let Some(update) = update {
-                    " "
                     UpdateLink { update: update.clone() }
                 }
             } else {
-                span { class: "text-warning", "SMAPI wasn't found in the game folder" }
+                p { class: "text-warning", "SMAPI not found" }
             }
         }
     }
@@ -371,6 +439,8 @@ fn Unchecked(list: ModList) -> Element {
 
 #[component]
 fn ModTable(list: ModList) -> Element {
+    let state = use_context::<AppState>();
+    let busy = state.is_busy();
     let scan = list.scan.read();
     let selected = list.selected.read();
     let updates = list.updates.read();
@@ -382,8 +452,7 @@ fn ModTable(list: ModList) -> Element {
         // The installed version, if it's too old for this mod.
         let too_old = scan.smapi.as_ref().filter(|smapi| !smapi.satisfies(min_api));
         let class = if selected.contains(&m.id) {
-            // A tint, so that the text colours stay readable on top of it.
-            "bg-primary/20"
+            "row-selected"
         } else if i % 2 == 1 {
             "bg-base-200 hover:bg-base-100"
         } else {
@@ -393,10 +462,14 @@ fn ModTable(list: ModList) -> Element {
             tr {
                 key: "{m.id:?}",
                 class: "{class}",
+                "aria-selected": selected.contains(&m.id),
                 onclick: move |_| list.toggle(&id),
 
                 th { class: "w-1 text-xs text-base-content/60", "{i + 1}" }
-                td { class: "text-base-content", "{m.manifest.name}" }
+                td {
+                    class: if m.is_enabled() { "text-base-content" } else { "text-base-content/70" },
+                    "{m.manifest.name}"
+                }
                 td {
                     class: "font-semibold text-base-content",
                     "{m.manifest.version}"
@@ -414,10 +487,24 @@ fn ModTable(list: ModList) -> Element {
                 } else {
                     td { class: "font-semibold text-base-content", "{min_api}" }
                 }
-                if m.is_enabled() {
-                    td { span { class: "badge badge-sm badge-success font-semibold", "enabled" } }
-                } else {
-                    td { span { class: "badge badge-sm badge-outline border-base-content/40 text-base-content/70 font-semibold", "disabled" } }
+                td {
+                    button {
+                        class: "switch",
+                        role: "switch",
+                        "aria-checked": m.is_enabled(),
+                        "aria-label": "{m.manifest.name}",
+                        title: if m.is_enabled() { "Enabled" } else { "Disabled" },
+                        disabled: busy,
+                        onclick: {
+                            let id = m.id.clone();
+                            let enabled = m.is_enabled();
+                            move |evt: MouseEvent| {
+                                // The row behind this selects the mod.
+                                evt.stop_propagation();
+                                list.set_enabled(state, vec![id.clone()], !enabled)
+                            }
+                        },
+                    }
                 }
             }
         }
@@ -425,17 +512,17 @@ fn ModTable(list: ModList) -> Element {
 
     rsx! {
         div {
-            class: "overflow-auto flex-1 min-h-0 rounded-box border bg-base-300",
+            class: "frame overflow-auto flex-1 min-h-0 rounded-box border border-base-content/20 bg-base-300",
             table {
                 class: "table",
                 thead {
                     tr {
-                        class: "sticky top-0 bg-base-300",
+                        class: "sticky top-0 z-1 bg-base-300",
                         th {} // line numbers
                         th { "Name" }
                         th { "Version" }
                         th { "Min SMAPI" }
-                        th { "Status" }
+                        th { class: "w-1", "Enabled" }
                     }
                 }
                 tbody { {rows} }

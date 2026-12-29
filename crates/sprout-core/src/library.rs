@@ -112,19 +112,23 @@ impl ModLibrary {
         Ok(scan)
     }
 
-    /// Does nothing if the mod is already in the requested state.
-    pub fn set_enabled(&self, id: &ModId, enabled: bool) -> Result<()> {
+    /// Returns the mod's new ID. Does nothing if the mod is already in the
+    /// requested state.
+    pub fn set_enabled(&self, id: &ModId, enabled: bool) -> Result<ModId> {
         let target = if enabled {
             Location::Enabled
         } else {
             Location::Disabled
         };
         if id.location == target {
-            return Ok(());
+            return Ok(id.clone());
         }
         move_dir(&self.path_of(id), &self.root(target).join(&id.relative))?;
         self.prune_empty_groups(id);
-        Ok(())
+        Ok(ModId {
+            location: target,
+            relative: id.relative.clone(),
+        })
     }
 
     /// Moves a mod to the system trash, so it can be recovered.

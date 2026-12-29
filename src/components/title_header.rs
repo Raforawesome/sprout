@@ -92,7 +92,7 @@ fn SettingsModal() -> Element {
             onmousedown: |evt| evt.stop_propagation(),
 
             div {
-                class: "modal-box max-w-lg flex flex-col gap-5",
+                class: "modal-box max-w-xl flex flex-col gap-5",
                 h2 { class: "text-base-content font-semibold text-lg", "Settings" }
 
                 label {
@@ -106,6 +106,31 @@ fn SettingsModal() -> Element {
                             let checked = evt.checked();
                             state.update_settings(|s| s.header_rule = checked);
                         },
+                    }
+                }
+
+                // Windows without a game, such as the mod browser, can't change it.
+                if let Some(game) = state.game() {
+                    div {
+                        class: "flex flex-row items-center justify-between gap-4 text-base-content",
+                        div {
+                            class: "min-w-0",
+                            p { "Game folder" }
+                            p {
+                                class: "text-xs text-base-content/60 truncate",
+                                title: "{game.path().display()}",
+                                "{game.path().display()}"
+                            }
+                        }
+                        button {
+                            class: "btn btn-sm",
+                            disabled: state.is_busy(),
+                            onclick: |_| {
+                                eval("document.getElementById('settings_modal').close()");
+                                navigator().push("/import");
+                            },
+                            "Change"
+                        }
                     }
                 }
 
@@ -140,7 +165,7 @@ fn ThemeTile(theme: &'static str) -> Element {
         button {
             "data-theme": theme,
             "aria-pressed": is_current,
-            class: "flex flex-row items-center justify-between rounded-field px-3 py-2 bg-base-100 text-base-content text-sm capitalize cursor-pointer outline-offset-1",
+            class: "flex flex-row items-center justify-between rounded-field px-3 py-2 bg-base-100 text-base-content text-sm capitalize whitespace-nowrap cursor-pointer outline-offset-1",
             class: if is_current { "outline-2 outline-primary" } else { "hover:outline-1" },
             onclick: move |_| state.update_settings(|s| s.theme = Some(theme.to_string())),
             "{theme}"

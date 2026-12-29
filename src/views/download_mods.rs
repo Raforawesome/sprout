@@ -1,5 +1,5 @@
 use crate::components::{Shell, TitleHeader};
-use dioxus::prelude::*;
+use dioxus::{desktop::window, prelude::*};
 use sprout_core::catalog::{self, Listing, Problem};
 use std::rc::Rc;
 
@@ -22,9 +22,11 @@ fn DownloadScreen() -> Element {
         TitleHeader { sub_title: "Download Mods" }
         match &*listings.read() {
             None => rsx! {
+                div { class: "px-5 pt-2", BackButton {} }
                 span { class: "loading loading-spinner loading-lg m-auto" }
             },
             Some(Err(message)) => rsx! {
+                div { class: "px-5 pt-2", BackButton {} }
                 div {
                     class: "m-auto flex flex-col items-center gap-4",
                     p { class: "text-center text-error", "{message}" }
@@ -38,6 +40,20 @@ fn DownloadScreen() -> Element {
             Some(Ok(listings)) => rsx! {
                 Listings { listings: listings.clone() }
             },
+        }
+    }
+}
+
+/// This window covers the one it came from, so it looks like another screen of
+/// the same window.
+#[component]
+fn BackButton() -> Element {
+    rsx! {
+        button {
+            class: "btn btn-quiet",
+            onclick: |_| window().close(),
+            span { class: "material-symbols-outlined button-icon", "aria-hidden": true, "arrow_back" }
+            "Back to My Mods"
         }
     }
 }
@@ -63,6 +79,7 @@ fn Listings(listings: ReadSignal<Rc<[Listing]>>) -> Element {
             class: "flex-1 min-h-0 flex flex-col gap-3 px-5 pt-2 pb-5",
             div {
                 class: "flex flex-row items-center gap-4",
+                BackButton {}
                 input {
                     r#type: "search",
                     class: "input flex-1",
@@ -78,7 +95,7 @@ fn Listings(listings: ReadSignal<Rc<[Listing]>>) -> Element {
             div {
                 // A new search starts at the top again.
                 key: "{search}",
-                class: "flex-1 min-h-0 overflow-y-auto rounded-box border border-base-content/20 bg-base-300 p-3",
+                class: "flex-1 min-h-0 frame overflow-y-auto rounded-box border border-base-content/20 bg-base-300 p-3",
                 div {
                     class: "grid grid-cols-[repeat(auto-fill,minmax(17rem,1fr))] gap-3",
                     for i in matches.read().iter().copied().take(limit()) {

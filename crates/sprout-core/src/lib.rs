@@ -8,6 +8,7 @@ pub mod catalog;
 mod error;
 mod fs_util;
 mod game;
+mod launch;
 mod library;
 mod manifest;
 mod settings;
