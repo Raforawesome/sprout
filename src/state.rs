@@ -42,6 +42,10 @@ impl AppState {
         })
     }
 
+    pub fn data(&self) -> DataDir {
+        self.data.peek().clone()
+    }
+
     pub fn settings(&self) -> Settings {
         self.settings.cloned()
     }

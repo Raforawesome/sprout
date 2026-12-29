@@ -1,4 +1,4 @@
-use crate::{AppState, state::THEMES};
+use crate::{AppState, components::NexusAccount, state::THEMES};
 use dioxus::{
     desktop::window,
     document::{Stylesheet, eval},
@@ -95,6 +95,11 @@ fn SettingsModal() -> Element {
                             state.update_settings(|s| s.header_rule = checked);
                         },
                     }
+                }
+
+                // Only macOS passes the site's links on to Sprout so far.
+                if cfg!(target_os = "macos") {
+                    NexusAccount {}
                 }
 
                 div {
