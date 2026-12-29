@@ -23,6 +23,7 @@ pub struct Update {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unchecked {
     pub name: String,
+    /// Shown after the name, like a log message.
     pub reason: String,
 }
 
@@ -139,11 +140,11 @@ fn prepare(scan: &Scan) -> (Request, Vec<Unchecked>) {
         };
         let id = unique_id.as_deref().unwrap_or_default().trim();
         if id.is_empty() {
-            skip("it has no ID".into());
+            skip("has no ID".into());
             continue;
         }
         if !version::is_strictly_valid(version) {
-            skip(format!("\"{version}\" isn't a valid version"));
+            skip(format!("invalid version \"{version}\""));
             continue;
         }
         let query = Query {
@@ -185,7 +186,7 @@ fn interpret(request: &Request, answers: Vec<Answer>, unchecked: Vec<Unchecked>)
     for query in &request.mods {
         let id = query.id.to_lowercase();
         let reason = match answers.remove(&id) {
-            None => "the update service gave no answer".to_string(),
+            None => "no response from the update service".to_string(),
             Some(answer) => {
                 let suggested = answer.suggested_update.and_then(|update| {
                     Some(Update {
@@ -201,7 +202,7 @@ fn interpret(request: &Request, answers: Vec<Answer>, unchecked: Vec<Unchecked>)
                     answer.errors.join(" ")
                 } else if query.update_keys.is_empty() && !id.starts_with("smapi.") {
                     // Mods that come with SMAPI are updated along with it.
-                    "it doesn't say where its updates are".to_string()
+                    "has no update keys".to_string()
                 } else {
                     continue;
                 }
@@ -285,6 +286,8 @@ mod tests {
         );
         let names: Vec<_> = unchecked.iter().map(|m| m.name.as_str()).collect();
         assert_eq!(names, ["2", "3"]);
+        assert_eq!(unchecked[0].reason, "invalid version \"1.0.0.5\"");
+        assert_eq!(unchecked[1].reason, "has no ID");
     }
 
     #[test]

@@ -52,6 +52,7 @@ impl Mod {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Problem {
     pub path: PathBuf,
+    /// Shown after the path, like a log message.
     pub message: String,
 }
 
@@ -198,7 +199,7 @@ fn scan_dir(root: &Path, dir: &Path, location: Location, depth: usize, scan: &mu
     };
     let children = match entries(dir) {
         Ok(children) => children,
-        Err(e) => return problem(e.to_string()),
+        Err(e) => return problem(format!("can't read folder: {e}")),
     };
     let Some(manifest) = children.iter().find(|path| is_manifest(path)) else {
         for child in &children {
@@ -207,8 +208,8 @@ fn scan_dir(root: &Path, dir: &Path, location: Location, depth: usize, scan: &mu
         return;
     };
     let parsed = fs::read_to_string(manifest)
-        .context("read", manifest)
-        .and_then(|text| Manifest::parse(&text));
+        .map_err(|e| format!("can't read manifest: {e}"))
+        .and_then(|text| Manifest::parse(&text).map_err(|e| e.to_string()));
     match parsed {
         Ok(manifest) => scan.mods.push(Mod {
             id: ModId {
@@ -217,7 +218,7 @@ fn scan_dir(root: &Path, dir: &Path, location: Location, depth: usize, scan: &mu
             },
             manifest,
         }),
-        Err(e) => problem(e.to_string()),
+        Err(message) => problem(message),
     }
 }
 

@@ -74,7 +74,7 @@ fn start(mut command: Command) -> io::Result<()> {
             return if status.success() {
                 Ok(())
             } else {
-                Err(io::Error::other(format!("it stopped with {status}")))
+                Err(io::Error::other(format!("stopped with {status}")))
             };
         }
         thread::sleep(Duration::from_millis(50));

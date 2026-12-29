@@ -32,7 +32,7 @@ pub enum Error {
     },
     #[error("Couldn't move {} to the trash: {source}", path.display())]
     Trash { path: PathBuf, source: trash::Error },
-    #[error("Invalid manifest: {0}")]
+    #[error("invalid manifest: {0}")]
     Manifest(#[from] json5::Error),
     #[error("Couldn't read the settings in {}: {source}", path.display())]
     Settings {
