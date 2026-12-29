@@ -156,7 +156,7 @@ fn Controls(list: ModList) -> Element {
                     "Disable"
                 }
                 button {
-                    class: "btn btn-primary",
+                    class: "btn btn-error btn-outline",
                     disabled: nothing_to_do,
                     onclick: move |_| confirming_delete.set(true),
                     "Delete"
@@ -260,7 +260,8 @@ fn ModTable(list: ModList) -> Element {
         let id = m.id.clone();
         let min_api = m.manifest.minimum_api_version.as_deref().unwrap_or("None");
         let class = if selected.contains(&m.id) {
-            "bg-primary"
+            // A tint, so that the text colours stay readable on top of it.
+            "bg-primary/20"
         } else if i % 2 == 1 {
             "bg-base-200 hover:bg-base-100"
         } else {
@@ -272,14 +273,14 @@ fn ModTable(list: ModList) -> Element {
                 class: "{class}",
                 onclick: move |_| list.toggle(&id),
 
-                th { class: "w-1 text-xs text-secondary", "{i + 1}" }
+                th { class: "w-1 text-xs text-base-content/60", "{i + 1}" }
                 td { class: "text-base-content", "{m.manifest.name}" }
                 td { class: "font-semibold text-base-content", "{m.manifest.version}" }
                 td { class: "font-semibold text-base-content", "{min_api}" }
                 if m.is_enabled() {
-                    td { class: "font-semibold text-success", "enabled" }
+                    td { span { class: "badge badge-sm badge-success font-semibold", "enabled" } }
                 } else {
-                    td { class: "font-semibold text-error", "disabled" }
+                    td { span { class: "badge badge-sm badge-outline border-base-content/40 text-base-content/70 font-semibold", "disabled" } }
                 }
             }
         }
