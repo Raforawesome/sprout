@@ -11,7 +11,7 @@ edition = "2024"
 dioxus = { version = "=0.7.9", features = ["desktop", "router"] }
 rfd = "0.17"
 sprout-core = { path = "crates/sprout-core" }
-tokio = { version = "1", features = ["rt", "sync"] }
+tokio = { version = "1", features = ["rt", "sync", "time"] }
 
 [lints.clippy]
 # Triggered by the code that `rsx!` generates for `"{value}"`.

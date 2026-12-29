@@ -40,3 +40,219 @@ body {
     -moz-font-feature-settings: "liga";
     -moz-osx-font-smoothing: grayscale;
 }
+
+.button-icon {
+    font-size: 18px;
+}
+
+/* A tinted button. The colour comes from a tint-* class, and so from the theme. */
+.btn-tint:not(:disabled) {
+    background-color: color-mix(in oklab, var(--tint) 18%, var(--color-base-200));
+    border-color: color-mix(in oklab, var(--tint) 55%, var(--color-base-200));
+    color: color-mix(in oklab, var(--tint) 35%, var(--color-base-content));
+}
+.btn-tint:not(:disabled):hover {
+    background-color: color-mix(in oklab, var(--tint) 32%, var(--color-base-200));
+}
+.btn-quiet:not(:disabled) {
+    border-color: color-mix(in oklab, var(--color-base-content) 25%, transparent);
+}
+
+.tint-primary {
+    --tint: var(--color-primary);
+}
+.tint-success {
+    --tint: var(--color-success);
+}
+.tint-error {
+    --tint: var(--color-error);
+}
+
+/* An on/off switch drawn like the tinted buttons. */
+.switch {
+    --tint: var(--color-error);
+    display: block;
+    position: relative;
+    width: 36px;
+    height: 20px;
+    border: 1px solid color-mix(in oklab, var(--tint) 75%, var(--color-base-300));
+    border-radius: 5px;
+    background-color: color-mix(in oklab, var(--tint) 26%, var(--color-base-300));
+    cursor: pointer;
+}
+.switch::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    background-color: var(--tint);
+    transition: left 0.12s;
+}
+.switch[aria-checked="true"] {
+    --tint: var(--color-success);
+}
+.switch[aria-checked="true"]::after {
+    left: 19px;
+}
+.switch:hover {
+    filter: brightness(1.15);
+}
+.switch:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+/* A tint, so that the text colours stay readable, and a bar for themes where
+   any tint is subtle. */
+.row-selected {
+    background-color: color-mix(
+        in oklab,
+        var(--select, var(--color-primary)) var(--select-amount, 30%),
+        var(--color-base-300)
+    );
+}
+.row-selected > :first-child {
+    box-shadow: inset 4px 0 var(--select, var(--color-primary));
+}
+/* These have a main colour that's close to their background. */
+[data-theme="black"] {
+    --select: var(--color-base-content);
+    --select-amount: 26%;
+}
+[data-theme="business"] {
+    --select-amount: 60%;
+}
+
+/* A cozy theme: parchment, wood and honey. */
+[data-theme="stardew"] {
+    color-scheme: light;
+    --color-base-100: #fdf0cf;
+    --color-base-200: #f6dfb0;
+    --color-base-300: #fae8c0;
+    --color-base-content: #4a2812;
+    --color-primary: #d98a26;
+    --color-primary-content: #361b08;
+    --color-secondary: #a8456b;
+    --color-secondary-content: #fff3e0;
+    --color-accent: #4f8a5b;
+    --color-accent-content: #fff3e0;
+    --color-neutral: #6b3e1f;
+    --color-neutral-content: #fdf0cf;
+    --color-info: #2f7396;
+    --color-info-content: #fff8e6;
+    --color-success: #4a9130;
+    --color-success-content: #fff8e6;
+    --color-warning: #92550a;
+    --color-warning-content: #fff8e6;
+    --color-error: #b93a26;
+    --color-error-content: #fff8e6;
+    --radius-selector: 0.25rem;
+    --radius-field: 0.25rem;
+    --radius-box: 0.25rem;
+    --size-selector: 0.25rem;
+    --size-field: 0.25rem;
+    --border: 1px;
+    --depth: 0;
+    --noise: 0;
+    --wood-dark: #5f3418;
+    --wood: #8a5228;
+    --wood-light: #c98b4b;
+    --rim: #ffd27a;
+    --select-amount: 55%;
+}
+
+/* The same farm by moonlight: dim and low in contrast, lit by a lantern. */
+[data-theme="stardew night"] {
+    color-scheme: dark;
+    --color-base-100: #28304a;
+    --color-base-200: #1c2238;
+    --color-base-300: #161b2d;
+    --color-base-content: #ddd1b3;
+    --color-primary: #d79c48;
+    --color-primary-content: #24160a;
+    --color-secondary: #b184c2;
+    --color-secondary-content: #1f1426;
+    --color-accent: #7cb39f;
+    --color-accent-content: #10231d;
+    --color-neutral: #3b2a26;
+    --color-neutral-content: #ddd1b3;
+    --color-info: #82a6d1;
+    --color-info-content: #131d33;
+    --color-success: #89b868;
+    --color-success-content: #14210c;
+    --color-warning: #dcae62;
+    --color-warning-content: #24160a;
+    --color-error: #d97f6b;
+    --color-error-content: #2a100a;
+    --radius-selector: 0.25rem;
+    --radius-field: 0.25rem;
+    --radius-box: 0.25rem;
+    --size-selector: 0.25rem;
+    --size-field: 0.25rem;
+    --border: 1px;
+    --depth: 0;
+    --noise: 0;
+    --wood-dark: #2a1d1d;
+    --wood: #412d29;
+    --wood-light: #7a583f;
+    --rim: #edc27c;
+    --select-amount: 34%;
+}
+
+/* Stars behind the title. The theme picker's tiles are buttons, so they don't
+   get any. */
+div[data-theme="stardew night"] {
+    --star: #f3e6bd;
+    background-image:
+        radial-gradient(circle at 9% 62px, var(--star) 1px, transparent 1.5px),
+        radial-gradient(circle at 15% 28px, var(--star) 1.5px, transparent 2px),
+        radial-gradient(circle at 22% 74px, #9fb4dd 1px, transparent 1.5px),
+        radial-gradient(circle at 26% 20px, #9fb4dd 1px, transparent 1.5px),
+        radial-gradient(circle at 76% 24px, var(--star) 1px, transparent 1.5px),
+        radial-gradient(circle at 81% 66px, #9fb4dd 1.5px, transparent 2px),
+        radial-gradient(circle at 88% 34px, var(--star) 1.5px, transparent 2px),
+        radial-gradient(circle at 91% 78px, var(--star) 1px, transparent 1.5px);
+}
+
+/* Shadows on four sides leave the corners out, like a frame in pixel art. */
+[data-theme^="stardew"] :is(.frame, .modal-box) {
+    border: 3px solid var(--wood-light);
+    border-radius: 0;
+    margin: 3px;
+    box-shadow:
+        0 -3px var(--wood-dark),
+        0 3px var(--wood-dark),
+        -3px 0 var(--wood-dark),
+        3px 0 var(--wood-dark);
+}
+
+/* Light text on wooden boards. */
+[data-theme^="stardew"] .plank {
+    --color-base-content: #fff0cc;
+    --color-base-200: var(--wood-dark);
+    --color-success: #9bd65f;
+    --color-error: #ff9379;
+    --color-warning: #ffd27a;
+    border-top: 3px solid var(--wood-dark);
+    box-shadow: inset 0 3px var(--wood-light);
+    background: repeating-linear-gradient(
+        var(--wood) 0 22px,
+        var(--wood-dark) 22px 24px
+    );
+}
+
+/* Chunky buttons that sink when pressed. */
+[data-theme^="stardew"] .btn:not(.btn-ghost, :disabled) {
+    border-width: 2px;
+    box-shadow: 0 3px color-mix(in oklab, var(--wood-dark) 75%, black);
+}
+[data-theme^="stardew"] .btn:not(.btn-ghost, :disabled):active {
+    translate: 0 3px;
+    box-shadow: none;
+}
+[data-theme^="stardew"] .btn-primary:not(:disabled) {
+    border-color: var(--rim);
+}

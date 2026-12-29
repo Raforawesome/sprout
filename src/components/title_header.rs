@@ -8,7 +8,7 @@ use dioxus::{
 #[component]
 pub fn TitleHeader(sub_title: String) -> Element {
     let state = use_context::<AppState>();
-    let header_rule = state.settings().header_rule;
+    let settings = state.settings();
 
     rsx! {
         Stylesheet { href: asset!("src/components/css/title_header.css") }
@@ -34,10 +34,19 @@ pub fn TitleHeader(sub_title: String) -> Element {
             id: "title-header",
             class: "relative w-full flex flex-row items-center justify-center gap-4 p-4",
 
-            button {
+            div {
                 class: "mx-2",
-                onclick: |_| open_settings(),
-                img { class: "sprout-icon h-15", src: asset!("public/sprout@1x-opt.webp") }
+                class: if !settings.opened_settings { "tooltip tooltip-open tooltip-bottom tooltip-primary" },
+                "data-tip": "Click me for settings",
+                button {
+                    class: "block cursor-pointer transition-transform hover:scale-110 active:scale-95",
+                    title: "Settings",
+                    "aria-label": "Settings",
+                    // The header behind this drags the window.
+                    onmousedown: |evt| evt.stop_propagation(),
+                    onclick: move |_| open_settings(state),
+                    img { class: "sprout-icon h-15", src: asset!("public/sprout@1x-opt.webp") }
+                }
             }
             SettingsModal {}
 
@@ -53,19 +62,22 @@ pub fn TitleHeader(sub_title: String) -> Element {
                 "aria-label": "Settings",
                 // The header behind this drags the window.
                 onmousedown: |evt| evt.stop_propagation(),
-                onclick: |_| open_settings(),
+                onclick: move |_| open_settings(state),
                 span { class: "material-symbols-outlined", "aria-hidden": true, "settings" }
             }
         }
 
-        if header_rule {
+        if settings.header_rule {
             hr { class: "h-px border-accent my-1 opacity-50 drop-shadow-sm" }
         }
     }
 }
 
-fn open_settings() {
+fn open_settings(state: AppState) {
     eval("document.getElementById('settings_modal').showModal()");
+    if !state.settings().opened_settings {
+        state.update_settings(|s| s.opened_settings = true);
+    }
 }
 
 #[component]
@@ -80,7 +92,7 @@ fn SettingsModal() -> Element {
             onmousedown: |evt| evt.stop_propagation(),
 
             div {
-                class: "modal-box max-w-lg flex flex-col gap-5",
+                class: "modal-box max-w-xl flex flex-col gap-5",
                 h2 { class: "text-base-content font-semibold text-lg", "Settings" }
 
                 label {
@@ -94,6 +106,32 @@ fn SettingsModal() -> Element {
                             let checked = evt.checked();
                             state.update_settings(|s| s.header_rule = checked);
                         },
+                    }
+                }
+
+                // Windows without a game, such as the mod browser, can't change it.
+                if let Some(game) = state.game() {
+                    div {
+                        class: "flex flex-row items-center justify-between gap-4 text-base-content",
+                        div {
+                            class: "min-w-0",
+                            p { "Game folder" }
+                            p {
+                                class: "text-xs text-base-content/60 truncate",
+                                title: "{game.path().display()}",
+                                "{game.path().display()}"
+                            }
+                        }
+                        button {
+                            class: "btn btn-sm",
+                            // This would interrupt a download.
+                            disabled: state.is_busy() || state.is_downloading(),
+                            onclick: |_| {
+                                eval("document.getElementById('settings_modal').close()");
+                                navigator().push("/import");
+                            },
+                            "Change"
+                        }
                     }
                 }
 
@@ -133,7 +171,7 @@ fn ThemeTile(theme: &'static str) -> Element {
         button {
             "data-theme": theme,
             "aria-pressed": is_current,
-            class: "flex flex-row items-center justify-between rounded-field px-3 py-2 bg-base-100 text-base-content text-sm capitalize cursor-pointer outline-offset-1",
+            class: "flex flex-row items-center justify-between rounded-field px-3 py-2 bg-base-100 text-base-content text-sm capitalize whitespace-nowrap cursor-pointer outline-offset-1",
             class: if is_current { "outline-2 outline-primary" } else { "hover:outline-1" },
             onclick: move |_| state.update_settings(|s| s.theme = Some(theme.to_string())),
             "{theme}"
