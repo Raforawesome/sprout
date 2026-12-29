@@ -10,6 +10,7 @@ mod fs_util;
 mod game;
 mod library;
 mod manifest;
+pub mod nexus;
 mod settings;
 
 pub use error::{Error, Result};

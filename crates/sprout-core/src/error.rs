@@ -41,6 +41,29 @@ pub enum Error {
     Network(#[from] reqwest::Error),
     #[error("Couldn't understand the mod list: {0}")]
     Catalog(json5::Error),
+    #[error("Couldn't reach Nexus Mods: {0}")]
+    Nexus(reqwest::Error),
+    #[error("Couldn't understand the answer from Nexus Mods")]
+    NexusAnswer,
+    #[error("Nexus Mods didn't accept your API key. Check it in Settings")]
+    NexusKey,
+    #[error("Add your Nexus Mods API key in Settings, then press the download button again")]
+    NexusKeyMissing,
+    #[error("Sprout can only install single mods from Nexus Mods, not this kind of link")]
+    NexusLink,
+    #[error("That Nexus Mods download is for another game")]
+    NexusOtherGame,
+    #[error(
+        "Nexus Mods refused the download. The link may have expired or be for \
+         another account. Press the download button on the mod's page again"
+    )]
+    NexusRefused,
+    #[error("That file is no longer on Nexus Mods")]
+    NexusNotFound,
+    #[error("You've reached the Nexus Mods request limit. Try again in an hour")]
+    NexusLimit,
+    #[error("Sprout can only install zip files, and \"{0}\" isn't one. Install it by hand")]
+    NotAZip(String),
 }
 
 /// Attaches what was being done, and to which path, to an [`io::Error`].
