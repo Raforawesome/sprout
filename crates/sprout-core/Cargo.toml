@@ -7,10 +7,13 @@ description = "Mod management for Stardew Valley, independent of any UI."
 [dependencies]
 dirs = "6.0.0"
 json5 = "0.4.1"
-reqwest = "0.12.9"
+reqwest = { version = "0.12.9", features = ["json"] }
 serde = { version = "1.0.203", features = ["derive"] }
 serde_json = "1"
 tempfile = "3.20"
 thiserror = "2"
 trash = "5"
 zip = "2.6.1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }

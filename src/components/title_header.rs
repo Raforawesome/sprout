@@ -8,7 +8,7 @@ use dioxus::{
 #[component]
 pub fn TitleHeader(sub_title: String) -> Element {
     let state = use_context::<AppState>();
-    let header_rule = state.settings().header_rule;
+    let settings = state.settings();
 
     rsx! {
         Stylesheet { href: asset!("src/components/css/title_header.css") }
@@ -34,10 +34,19 @@ pub fn TitleHeader(sub_title: String) -> Element {
             id: "title-header",
             class: "relative w-full flex flex-row items-center justify-center gap-4 p-4",
 
-            button {
+            div {
                 class: "mx-2",
-                onclick: |_| open_settings(),
-                img { class: "sprout-icon h-15", src: asset!("public/sprout@1x-opt.webp") }
+                class: if !settings.opened_settings { "tooltip tooltip-open tooltip-bottom tooltip-primary" },
+                "data-tip": "Click me for settings",
+                button {
+                    class: "block cursor-pointer transition-transform hover:scale-110 active:scale-95",
+                    title: "Settings",
+                    "aria-label": "Settings",
+                    // The header behind this drags the window.
+                    onmousedown: |evt| evt.stop_propagation(),
+                    onclick: move |_| open_settings(state),
+                    img { class: "sprout-icon h-15", src: asset!("public/sprout@1x-opt.webp") }
+                }
             }
             SettingsModal {}
 
@@ -53,19 +62,22 @@ pub fn TitleHeader(sub_title: String) -> Element {
                 "aria-label": "Settings",
                 // The header behind this drags the window.
                 onmousedown: |evt| evt.stop_propagation(),
-                onclick: |_| open_settings(),
+                onclick: move |_| open_settings(state),
                 span { class: "material-symbols-outlined", "aria-hidden": true, "settings" }
             }
         }
 
-        if header_rule {
+        if settings.header_rule {
             hr { class: "h-px border-accent my-1 opacity-50 drop-shadow-sm" }
         }
     }
 }
 
-fn open_settings() {
+fn open_settings(state: AppState) {
     eval("document.getElementById('settings_modal').showModal()");
+    if !state.settings().opened_settings {
+        state.update_settings(|s| s.opened_settings = true);
+    }
 }
 
 #[component]

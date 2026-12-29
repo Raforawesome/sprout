@@ -39,6 +39,8 @@ pub enum Error {
     },
     #[error("Couldn't download the mod list: {0}")]
     Network(#[from] reqwest::Error),
+    #[error("Couldn't check for updates: {0}")]
+    Updates(reqwest::Error),
     #[error("Couldn't understand the mod list: {0}")]
     Catalog(json5::Error),
 }

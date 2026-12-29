@@ -1,7 +1,7 @@
 use crate::{AppState, components::TitleHeader, launch_config, views::DownloadWindow};
 use dioxus::{desktop::window, prelude::*};
 use rfd::AsyncFileDialog;
-use sprout_core::{ModId, ModLibrary, Result, Scan};
+use sprout_core::{ModId, ModLibrary, Result, Scan, Update, Updates, updates};
 use std::collections::HashSet;
 
 /// The mods on screen and what's happening to them.
@@ -10,6 +10,9 @@ struct ModList {
     scan: Signal<Scan>,
     selected: Signal<HashSet<ModId>>,
     busy: Signal<bool>,
+    /// `None` until the user checks for updates.
+    updates: Signal<Option<Updates>>,
+    checking: Signal<bool>,
 }
 
 impl ModList {
@@ -67,6 +70,18 @@ impl ModList {
         self.busy.set(false);
     }
 
+    async fn check_for_updates(mut self, state: AppState) {
+        self.checking.set(true);
+        // Mods may have been updated by hand since the last scan.
+        self.rescan(state);
+        let scan = self.scan.cloned();
+        match updates::check(&scan).await {
+            Ok(updates) => self.updates.set(Some(updates)),
+            Err(e) => state.report([e.to_string()]),
+        }
+        self.checking.set(false);
+    }
+
     /// Like [`Self::run`], for each selected mod. One failing doesn't stop
     /// the others.
     async fn run_for_selected(
@@ -89,6 +104,8 @@ pub fn ModScreen() -> Element {
         scan: use_signal(Scan::default),
         selected: use_signal(HashSet::new),
         busy: use_signal(|| false),
+        updates: use_signal(|| None),
+        checking: use_signal(|| false),
     };
     use_hook(|| list.rescan(state));
 
@@ -98,8 +115,14 @@ pub fn ModScreen() -> Element {
             class: "overflow-y-auto flex flex-row flex-grow",
             div { // left: mods table
                 class: "w-3/4 h-full flex flex-col gap-4 p-5",
+                div {
+                    class: "flex flex-row flex-wrap justify-between gap-x-4 text-sm text-base-content/60",
+                    SmapiVersion { list }
+                    UpdateSummary { list }
+                }
                 ModTable { list }
                 Problems { list }
+                Unchecked { list }
             }
             Controls { list }
         }
@@ -172,7 +195,15 @@ fn Controls(list: ModList) -> Element {
                     },
                     "Download Mods"
                 }
-                button { class: "btn btn-primary", disabled: true, "Check for Updates" }
+                button {
+                    class: "btn btn-primary",
+                    disabled: busy || (list.checking)(),
+                    onclick: move |_| list.check_for_updates(state),
+                    if (list.checking)() {
+                        span { class: "loading loading-spinner loading-sm" }
+                    }
+                    "Check for Updates"
+                }
             }
 
             div {
@@ -252,13 +283,104 @@ fn ConfirmDelete(
 }
 
 #[component]
+fn SmapiVersion(list: ModList) -> Element {
+    let scan = list.scan.read();
+    let updates = list.updates.read();
+    let update = scan.smapi.as_ref().and_then(|smapi| {
+        let found = updates
+            .as_ref()
+            .and_then(|updates| updates.for_smapi(smapi));
+        found.or(smapi.known_update.as_ref())
+    });
+    rsx! {
+        p {
+            if let Some(smapi) = &scan.smapi {
+                "Installed SMAPI version: "
+                span { class: "font-semibold text-base-content", "{smapi.version}" }
+                if let Some(update) = update {
+                    " "
+                    UpdateLink { update: update.clone() }
+                }
+            } else {
+                span { class: "text-warning", "SMAPI wasn't found in the game folder" }
+            }
+        }
+    }
+}
+
+/// Opens the page to get it from in the default browser.
+#[component]
+fn UpdateLink(update: Update) -> Element {
+    rsx! {
+        a {
+            class: "badge badge-sm badge-info font-semibold whitespace-nowrap hover:underline",
+            href: "{update.url}",
+            title: "Get version {update.version} from {update.url}",
+            // The row behind this selects the mod.
+            onclick: |evt| evt.stop_propagation(),
+            "{update.version} ↗"
+        }
+    }
+}
+
+#[component]
+fn UpdateSummary(list: ModList) -> Element {
+    let scan = list.scan.read();
+    let updates = list.updates.read();
+    let Some(updates) = updates.as_ref() else {
+        return rsx! {};
+    };
+    let mods = scan.mods.iter();
+    let count = mods
+        .filter(|m| updates.for_mod(&m.manifest).is_some())
+        .count();
+    let summary = match count {
+        0 if updates.unchecked.is_empty() => "All mods are up to date".to_string(),
+        0 => "No mod updates found".to_string(),
+        1 => "1 mod update available".to_string(),
+        _ => format!("{count} mod updates available"),
+    };
+    rsx! {
+        p { role: "status", "{summary}" }
+    }
+}
+
+/// Mods that may have updates that weren't found.
+#[component]
+fn Unchecked(list: ModList) -> Element {
+    let updates = list.updates.read();
+    let unchecked = updates
+        .as_ref()
+        .map_or(&[][..], |updates| &updates.unchecked);
+    if unchecked.is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        details {
+            class: "text-sm text-warning",
+            summary { "Mods that couldn't be checked for updates: {unchecked.len()}" }
+            ul {
+                class: "max-h-32 overflow-y-auto break-words",
+                for m in unchecked {
+                    li { "{m.name}: {m.reason}" }
+                }
+            }
+        }
+    }
+}
+
+#[component]
 fn ModTable(list: ModList) -> Element {
     let scan = list.scan.read();
     let selected = list.selected.read();
+    let updates = list.updates.read();
 
     let rows = scan.mods.iter().enumerate().map(|(i, m)| {
         let id = m.id.clone();
         let min_api = m.manifest.minimum_api_version.as_deref().unwrap_or("None");
+        let update = updates.as_ref().and_then(|updates| updates.for_mod(&m.manifest));
+        // The installed version, if it's too old for this mod.
+        let too_old = scan.smapi.as_ref().filter(|smapi| !smapi.satisfies(min_api));
         let class = if selected.contains(&m.id) {
             // A tint, so that the text colours stay readable on top of it.
             "bg-primary/20"
@@ -275,8 +397,23 @@ fn ModTable(list: ModList) -> Element {
 
                 th { class: "w-1 text-xs text-base-content/60", "{i + 1}" }
                 td { class: "text-base-content", "{m.manifest.name}" }
-                td { class: "font-semibold text-base-content", "{m.manifest.version}" }
-                td { class: "font-semibold text-base-content", "{min_api}" }
+                td {
+                    class: "font-semibold text-base-content",
+                    "{m.manifest.version}"
+                    if let Some(update) = update {
+                        " "
+                        UpdateLink { update: update.clone() }
+                    }
+                }
+                if let Some(smapi) = too_old {
+                    td {
+                        class: "font-semibold text-error",
+                        title: "This mod needs SMAPI {min_api} or newer, and you have {smapi.version}",
+                        "{min_api} ⚠"
+                    }
+                } else {
+                    td { class: "font-semibold text-base-content", "{min_api}" }
+                }
                 if m.is_enabled() {
                     td { span { class: "badge badge-sm badge-success font-semibold", "enabled" } }
                 } else {
@@ -297,7 +434,7 @@ fn ModTable(list: ModList) -> Element {
                         th {} // line numbers
                         th { "Name" }
                         th { "Version" }
-                        th { "Min API. Ver" }
+                        th { "Min SMAPI" }
                         th { "Status" }
                     }
                 }

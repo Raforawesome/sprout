@@ -1,5 +1,5 @@
 use crate::{
-    DataDir, Error, GameDir, Manifest, Result,
+    DataDir, Error, GameDir, Manifest, Result, Smapi,
     error::IoContext,
     fs_util::{is_taken, move_dir},
 };
@@ -59,6 +59,7 @@ pub struct Problem {
 pub struct Scan {
     pub mods: Vec<Mod>,
     pub problems: Vec<Problem>,
+    pub smapi: Option<Smapi>,
 }
 
 /// The enabled and disabled mods of one game install.
@@ -89,9 +90,12 @@ impl ModLibrary {
         }
     }
 
-    /// Finds all mods, sorted by name.
+    /// Finds SMAPI and all mods, sorted by name.
     pub fn scan(&self) -> Result<Scan> {
-        let mut scan = Scan::default();
+        let mut scan = Scan {
+            smapi: self.mods_dir.parent().and_then(Smapi::find),
+            ..Scan::default()
+        };
         for location in [Location::Enabled, Location::Disabled] {
             let found = scan_root(self.root(location), location)?;
             scan.mods.extend(found.mods);
