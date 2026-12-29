@@ -1,0 +1,59 @@
+use std::{io, path::PathBuf};
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Messages are written to be shown to the user as they are.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("Couldn't {action} {}: {source}", path.display())]
+    Io {
+        action: &'static str,
+        path: PathBuf,
+        source: io::Error,
+    },
+    #[error("Couldn't find Stardew Valley in {}", .0.display())]
+    GameNotFound(PathBuf),
+    #[error("{} has no Mods folder. Is SMAPI installed?", .0.display())]
+    ModsFolderMissing(PathBuf),
+    #[error("Couldn't find your user data folder")]
+    NoDataDir,
+    #[error("{} already exists, so nothing was changed", .0.display())]
+    AlreadyExists(PathBuf),
+    #[error("\"{0}\" is already installed. Delete it first to replace it")]
+    AlreadyInstalled(String),
+    #[error("{} doesn't contain any SMAPI mods", .0.display())]
+    NoModsInArchive(PathBuf),
+    #[error("Zip error in {}: {source}", path.display())]
+    Zip {
+        path: PathBuf,
+        source: zip::result::ZipError,
+    },
+    #[error("Couldn't move {} to the trash: {source}", path.display())]
+    Trash { path: PathBuf, source: trash::Error },
+    #[error("Invalid manifest: {0}")]
+    Manifest(#[from] json5::Error),
+    #[error("Couldn't read the settings in {}: {source}", path.display())]
+    Settings {
+        path: PathBuf,
+        source: serde_json::Error,
+    },
+    #[error("Couldn't download the mod list: {0}")]
+    Network(#[from] reqwest::Error),
+    #[error("Couldn't understand the mod list: {0}")]
+    Catalog(json5::Error),
+}
+
+/// Attaches what was being done, and to which path, to an [`io::Error`].
+pub(crate) trait IoContext<T> {
+    fn context(self, action: &'static str, path: impl Into<PathBuf>) -> Result<T>;
+}
+
+impl<T> IoContext<T> for io::Result<T> {
+    fn context(self, action: &'static str, path: impl Into<PathBuf>) -> Result<T> {
+        self.map_err(|source| Error::Io {
+            action,
+            path: path.into(),
+            source,
+        })
+    }
+}
