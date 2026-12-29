@@ -1,22 +1,49 @@
 # Sprout
 
-<p align="center" width="100%">
-  <img src="./.github/docs/sprout_home.png"><br>
+<p align="center">
+  <img src="./.github/docs/sprout_home.png" alt="Sprout's mod list, with a switch for each mod and a Play button"><br>
   A simple GUI SMAPI mod manager for Stardew Valley.
 </p>
 
 ---
 
-Note: Sprout requires SMAPI to already be installed manually. Automatic installation may be supported in the future.
+## Features
+
+- **Turn mods on and off** with a switch, or select several to change at once.
+- **Play** starts the game with SMAPI.
+- **Check for updates** to SMAPI and your mods. Sprout links to the new versions and doesn't install them for you.
+- **Spot problems**, such as mods that need a newer version of SMAPI.
+- **Find mods** in SMAPI's list of known mods, with warnings about broken and abandoned ones.
+- **Import and export** mods as zip files.
+- **Themes**, including two inspired by the game.
+
+<p align="center">
+  <img src="./.github/docs/sprout_stardew.png" width="70%" alt="The same mod list in the Stardew theme, with parchment and wood"><br>
+  The Stardew theme
+</p>
+
+## Getting started
+
+1. Install [SMAPI](https://smapi.io). Sprout doesn't install it for you.
+2. Open Sprout and choose your Stardew Valley folder. You can change it later in the settings.
+
+Good to know:
+
+- Disabled mods are moved out of the game's `Mods` folder and into Sprout's own, so SMAPI doesn't load them. Deleted mods go to the system trash.
+- Close the game before changing mods. SMAPI only loads them when the game starts.
+- Steam copies start through Steam on macOS and Linux. On Windows, Sprout starts SMAPI directly, because Steam would start the game without it.
+- Checking for updates sends the IDs, versions and update sources of your mods, your SMAPI version and your operating system to [smapi.io](https://smapi.io). This only happens when you click the button.
 
 ## Development
 
 - `src/` is the [Dioxus](https://dioxuslabs.com) interface.
-- `crates/sprout-core/` finds, moves, imports and exports mods. It has no UI code.
+- `crates/sprout-core/` finds, moves, imports and exports mods, checks for updates and starts the game. It has no UI code.
+- `public/global.css` has the custom styles and the Stardew themes. The other themes come from [daisyUI](https://daisyui.com).
 
 ```sh
 cargo run                                                 # start the app
 cargo test --workspace                                    # run the tests
+cargo test -p sprout-core -- --ignored real_service       # try the real update service
 dx bundle --desktop --release --package-types macos       # build the app bundle
 ```
 
