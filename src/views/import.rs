@@ -36,6 +36,15 @@ pub fn ImportScreen() -> Element {
                     onclick: choose_folder,
                     "Choose Folder"
                 }
+                if state.library().is_some() {
+                    button {
+                        class: "btn btn-ghost w-md",
+                        onclick: |_| {
+                            navigator().replace("/mods");
+                        },
+                        "Cancel"
+                    }
+                }
                 label {
                     class: "w-md text-base fieldset-label break-words",
                     if let Some(error) = error() {
