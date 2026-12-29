@@ -32,13 +32,11 @@ pub fn TitleHeader(sub_title: String) -> Element {
         div {
             onmousedown: |_| window().drag(),
             id: "title-header",
-            class: "w-full flex flex-row items-center justify-center gap-4 p-4",
+            class: "relative w-full flex flex-row items-center justify-center gap-4 p-4",
 
             button {
                 class: "mx-2",
-                onclick: |_| {
-                    eval("document.getElementById('settings_modal').showModal()");
-                },
+                onclick: |_| open_settings(),
                 img { class: "sprout-icon h-15", src: asset!("public/sprout@1x-opt.webp") }
             }
             SettingsModal {}
@@ -46,12 +44,28 @@ pub fn TitleHeader(sub_title: String) -> Element {
             h1 { class: "text-5xl font-semibold text-base-content", "Sprout" }
             h1 { class: "text-5xl font-normal text-base-content", "|" }
             h1 { class: "text-5xl font-light text-base-content", "{sub_title}" }
+
+            button {
+                class: "btn btn-ghost btn-circle absolute",
+                // Elsewhere the window buttons are in this corner.
+                class: if cfg!(target_os = "macos") { "right-4" } else { "right-20" },
+                title: "Settings",
+                "aria-label": "Settings",
+                // The header behind this drags the window.
+                onmousedown: |evt| evt.stop_propagation(),
+                onclick: |_| open_settings(),
+                span { class: "material-symbols-outlined", "aria-hidden": true, "settings" }
+            }
         }
 
         if header_rule {
             hr { class: "h-px border-accent my-1 opacity-50 drop-shadow-sm" }
         }
     }
+}
+
+fn open_settings() {
+    eval("document.getElementById('settings_modal').showModal()");
 }
 
 #[component]
