@@ -1,101 +1,32 @@
+//! Sprout's user interface. The mod management itself is in `sprout-core`.
+
 pub mod components;
-pub mod libsprout;
+mod state;
 pub mod views;
 
-use dioxus::{
-    desktop::{Config, LogicalSize, WindowBuilder, tao::window::Theme},
-    signals::GlobalSignal,
-};
-pub use libsprout::{mod_scanner, mod_types, path_manager, smapi};
-use std::path::PathBuf;
+pub use state::AppState;
 
-#[derive(Debug, Clone, Default)]
-pub struct AppState {
-    pub game_path: PathBuf,
-    pub mods_path: PathBuf,
-}
+use dioxus::desktop::{Config, LogicalSize, WindowBuilder, tao::window::Theme};
 
-// OS-specific launch configs
-#[cfg(target_os = "macos")]
-use dioxus::desktop::tao::platform::macos::WindowBuilderExtMacOS;
-
-pub static THEME: GlobalSignal<&str> = GlobalSignal::new(|| "dark");
-
-#[cfg(target_os = "macos")]
 pub fn launch_config() -> Config {
+    let window = WindowBuilder::new()
+        .with_theme(Some(Theme::Dark))
+        .with_title("Sprout")
+        .with_inner_size(LogicalSize::new(1000, 685));
+
+    #[cfg(target_os = "macos")]
+    let window = {
+        use dioxus::desktop::tao::platform::macos::WindowBuilderExtMacOS;
+        window
+            .with_fullsize_content_view(true)
+            .with_title_hidden(true)
+            .with_titlebar_transparent(true)
+    };
+    #[cfg(not(target_os = "macos"))]
+    let window = window.with_decorations(false).with_resizable(false);
+
     Config::new()
         .with_background_color((34, 47, 62, 1))
         .with_disable_context_menu(true)
-        .with_window(
-            WindowBuilder::new()
-                .with_theme(Some(Theme::Dark))
-                .with_title("Sprout")
-                .with_fullsize_content_view(true)
-                .with_title_hidden(true)
-                .with_titlebar_transparent(true)
-                // .with_titlebar_buttons_hidden(true)
-                .with_inner_size(LogicalSize::new(1000, 685))
-                .with_resizable(true),
-        )
-}
-
-#[cfg(target_os = "linux")]
-pub fn launch_config() -> Config {
-    Config::new()
-        .with_background_color((34, 47, 62, 1))
-        .with_disable_context_menu(true)
-        .with_window(
-            WindowBuilder::new()
-                .with_theme(Some(Theme::Dark))
-                .with_title("Sprout")
-                .with_decorations(false)
-                .with_inner_size(LogicalSize::new(1000, 685))
-                .with_resizable(false),
-        )
-}
-
-#[cfg(target_os = "windows")]
-pub fn launch_config() -> Config {
-    Config::new()
-        .with_background_color((34, 47, 62, 1))
-        .with_disable_context_menu(true)
-        .with_window(
-            WindowBuilder::new()
-                .with_theme(Some(Theme::Dark))
-                .with_title("Sprout")
-                .with_inner_size(LogicalSize::new(1000, 685))
-                .with_resizable(false)
-                .with_decorations(false),
-        )
-}
-
-// unit tests
-#[allow(unused_imports)]
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_app_state() {
-        let app_state = AppState {
-            game_path: PathBuf::from("C:/Program Files/Stardew Valley"),
-            mods_path: PathBuf::from("C:/Program Files/Stardew Valley/Mods"),
-        };
-
-        assert_eq!(
-            app_state.game_path,
-            PathBuf::from("C:/Program Files/Stardew Valley")
-        );
-    }
-
-    #[test]
-    fn test_gh_decode() {
-        use crate::libsprout::smapi::gh_decoder::{ModListing, parse_gh_data};
-
-        let data: String = reqwest::blocking::get("https://raw.githubusercontent.com/Pathoschild/SmapiCompatibilityList/refs/heads/develop/data/mods.jsonc")
-            .unwrap().text().unwrap();
-
-        let mods: Vec<ModListing> = parse_gh_data(&data);
-        dbg!(&mods[11]);
-    }
+        .with_window(window)
 }

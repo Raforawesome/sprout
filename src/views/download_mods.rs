@@ -1,41 +1,58 @@
-use dioxus::{
-    document::{Script, Stylesheet},
-    prelude::*,
-};
+use crate::components::{Shell, TitleHeader};
+use dioxus::prelude::*;
+use sprout_core::catalog::{self, Listing};
 
-use crate::{THEME, components::TitleHeader};
+/// Opens in its own window, so it's a root component.
+#[component]
+pub fn DownloadWindow() -> Element {
+    rsx! {
+        Shell { DownloadScreen {} }
+    }
+}
 
 #[component]
-pub fn DownloadScreen() -> Element {
-    let mod_list = use_resource(async move || {
-        let data: String = reqwest::get("https://raw.githubusercontent.com/Pathoschild/SmapiCompatibilityList/refs/heads/develop/data/mods.jsonc")
-            .await.unwrap().text().await.unwrap();
-        crate::smapi::gh_decoder::parse_gh_data(&data)
-    });
+fn DownloadScreen() -> Element {
+    let mut listings = use_resource(fetch_listings);
 
     rsx! {
-        Stylesheet { href: asset!("public/global.css") }
-        Stylesheet { href: asset!("public/daisyui.css") }
-        Stylesheet { href: asset!("public/daisy_themes.css") }
-        Script { src: asset!("public/tailwind.js") }
+        TitleHeader { sub_title: "Download Mods" }
         div {
-            "data-theme": "{THEME}",
-            class: "bg-base-200 flex flex-col h-screen w-screen overflow-x-clip",
-            TitleHeader { sub_title: "Download Mods" },
-            div {
-                class: "flex flex-row flex-wrap overflow-y-auto justify-center gap-4",
-                if let Some(mods) = &*mod_list.read() {
-                    {mods.iter().map(|m| rsx! {
-                        div { class: "card w-75 hover:w-77 h-30 hover:h-32 bg-neutral hover:bg-primary text-neutral-content \
-                            hover:text-primary-content duration-300 transition-all overflow-y-hidden hover:overflow-y-auto",
-                            div { class: "card-body",
-                                h2 { class: "card-title text-neutral-content", {m.name()} }
-                                p { class: "text-neutral-content", {m.author()} }
+            class: "flex flex-row flex-wrap overflow-y-auto justify-center gap-4",
+            match &*listings.read() {
+                None => rsx! {
+                    span { class: "loading loading-spinner loading-lg" }
+                },
+                Some(Err(message)) => rsx! {
+                    p { class: "w-full text-center text-error", "{message}" }
+                    button {
+                        class: "btn btn-primary",
+                        onclick: move |_| listings.restart(),
+                        "Try Again"
+                    }
+                },
+                Some(Ok(listings)) => rsx! {
+                    for listing in listings {
+                        div {
+                            class: "card w-75 hover:w-77 h-30 hover:h-32 bg-neutral hover:bg-primary text-neutral-content \
+                                hover:text-primary-content duration-300 transition-all overflow-y-hidden hover:overflow-y-auto",
+                            div {
+                                class: "card-body",
+                                h2 { class: "card-title text-neutral-content", "{listing.name}" }
+                                p { class: "text-neutral-content", "{listing.author}" }
                             }
                         }
-                    })}
-                }
+                    }
+                },
             }
         }
     }
+}
+
+async fn fetch_listings() -> Result<Vec<Listing>, String> {
+    let text = catalog::download().await.map_err(|e| e.to_string())?;
+    // Parsing is slow enough to freeze the window.
+    tokio::task::spawn_blocking(move || catalog::parse(&text))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
 }

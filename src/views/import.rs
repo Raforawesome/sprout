@@ -1,85 +1,50 @@
 use crate::{AppState, components::TitleHeader};
 use dioxus::prelude::*;
-use std::path::{Path, PathBuf};
 
 #[component]
 pub fn ImportScreen() -> Element {
-    let state: Signal<AppState> = use_context::<Signal<AppState>>();
-    let picker_clr: Signal<&str> = use_signal(|| "neutral");
+    let state = use_context::<AppState>();
+    let mut error = use_signal(|| None::<String>);
+
+    let choose_folder = move |_| async move {
+        let picked = rfd::AsyncFileDialog::new()
+            .set_title("Select your Stardew Valley folder")
+            .pick_folder()
+            .await;
+        let Some(folder) = picked else { return };
+        match state.open_game(folder.path()) {
+            Ok(()) => {
+                state.dismiss_messages();
+                navigator().replace("/mods");
+            }
+            Err(e) => error.set(Some(e.to_string())),
+        }
+    };
 
     rsx! {
-        TitleHeader { sub_title: "Import".to_string() }
+        TitleHeader { sub_title: "Import" }
 
-        div {  // content frame for the rest of the page
+        div { // content frame for the rest of the page
             class: "flex items-center justify-center flex-grow",
 
-                fieldset { // input set
-                    class: "w-md fieldset -mt-20",
-
-                    legend { class: "w-md text-base fieldset-legend", "Select game directory:" }
-
-                    input { type: "file",
-                        directory: true,
-                        class: "w-md text-base file-input file-input-{picker_clr}" ,
-                        onchange: move |evt| file_change_event(evt, state, picker_clr)
-                    }
-
-                    label {
-                        class: "w-md text-base fieldset-label",
-
-                        { if picker_clr() == "error" {
-                            "Invalid directory (couldn't find mods)!"
-                        } else {
-                            "Ensure you don't select the 'Mods/' directory."
-                        }}
+            fieldset {
+                class: "w-md fieldset -mt-20",
+                legend { class: "w-md text-base fieldset-legend", "Select game directory:" }
+                button {
+                    class: "btn w-md",
+                    class: if error().is_some() { "btn-error" } else { "btn-primary" },
+                    onclick: choose_folder,
+                    "Choose Folder"
+                }
+                label {
+                    class: "w-md text-base fieldset-label break-words",
+                    if let Some(error) = error() {
+                        "{error}"
+                    } else {
+                        "Pick the Stardew Valley folder, or the one containing Stardew Valley.app."
                     }
                 }
+            }
         }
     }
-}
-
-fn file_change_event(
-    evt: Event<FormData>,
-    mut state: Signal<AppState>,
-    mut picker_clr: Signal<&str>,
-) {
-    let files = evt.files().unwrap().files();
-
-    if !files.is_empty() {
-        let game_dir: &str = &files[0]; // bounds check should be opt'd away
-
-        if validate_game_path(Path::new(game_dir)) {
-            picker_clr.set("success");
-            state.with_mut(|s| s.game_path = PathBuf::from(game_dir));
-            state.with_mut(|s| s.mods_path = mods_path(&s.game_path));
-            navigator().replace("/mods");
-        } else {
-            picker_clr.set("error");
-        }
-    }
-}
-
-#[inline]
-#[cfg(target_os = "macos")]
-fn mods_path(p: &Path) -> PathBuf {
-    p.join("Contents/MacOS/Mods/")
-}
-
-#[inline]
-#[cfg(not(target_os = "macos"))]
-fn mods_path(p: &Path) -> PathBuf {
-    p.join("Mods/")
-}
-
-fn validate_game_path(p: &Path) -> bool {
-    #[cfg(not(target_os = "macos"))]
-    let mod_dir: PathBuf = p.join("Mods/");
-    #[cfg(target_os = "macos")]
-    let mod_dir: PathBuf = p.join("Contents/MacOS/Mods/");
-
-    p.exists()
-        && p.is_dir()
-        && p.file_name().is_some_and(|s| s == "Stardew Valley")
-        && mod_dir.exists()
-        && mod_dir.is_dir()
 }

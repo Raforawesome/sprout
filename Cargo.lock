@@ -3940,7 +3940,6 @@ dependencies = [
  "base64",
  "bytes",
  "encoding_rs",
- "futures-channel",
  "futures-core",
  "futures-util",
  "h2",
@@ -4548,12 +4547,9 @@ name = "sprout"
 version = "0.1.0"
 dependencies = [
  "dioxus",
- "dirs",
- "json5",
- "reqwest",
  "rfd 0.15.3",
- "serde",
- "zip",
+ "sprout-core",
+ "tokio",
 ]
 
 [[package]]
