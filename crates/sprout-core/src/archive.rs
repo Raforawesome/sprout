@@ -67,13 +67,15 @@ impl ModLibrary {
             Some(parent) if !parent.as_os_str().is_empty() => parent,
             _ => Path::new("."),
         };
-        let mut builder = tempfile::Builder::new();
+        let builder = tempfile::Builder::new();
         #[cfg(unix)]
-        {
+        let builder = {
             // Temporary files are private by default, but this one is kept.
             use std::os::unix::fs::PermissionsExt;
+            let mut builder = builder;
             builder.permissions(fs::Permissions::from_mode(0o666));
-        }
+            builder
+        };
         let mut output = builder.tempfile_in(folder).context("write to", folder)?;
 
         let mut writer = ZipWriter::new(BufWriter::new(output.as_file_mut()));
