@@ -1,23 +1,18 @@
+[workspace]
+members = ["crates/*"]
+
 [package]
 name = "sprout"
 version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-dioxus = { version = "0.6.2", features = ["desktop", "router"] }
-dirs = "6.0.0"
-json5 = "0.4.1"
-reqwest = { version = "0.12.9", features = ["blocking"] }
-rfd = "0.15.0"
-serde = { version = "1.0.203", features = ["derive"] }
-zip = "2.6.1"
+# Keep in step with the Dioxus CLI, including DX_VERSION in release.yml.
+dioxus = { version = "=0.7.9", features = ["desktop", "router"] }
+rfd = "0.17"
+sprout-core = { path = "crates/sprout-core" }
+tokio = { version = "1", features = ["rt"] }
 
-[profile.wasm-dev]
-inherits = "dev"
-opt-level = 1
-
-[profile.server-dev]
-inherits = "dev"
-
-[profile.android-dev]
-inherits = "dev"
+[lints.clippy]
+# Triggered by the code that `rsx!` generates for `"{value}"`.
+useless_format = "allow"
