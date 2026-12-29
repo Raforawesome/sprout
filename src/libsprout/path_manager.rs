@@ -6,19 +6,8 @@
 // Enabled mods dir (inside game folder)
 // Disabled mods dir (probably in $XDG_CONFIG_HOME/.sprout/disabled)
 
-use std::alloc::{Layout, alloc};
-use std::cell::LazyCell;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
-
-thread_local! {
-    static GAME_PATH: LazyCell<*mut PathBuf> = LazyCell::new(|| unsafe {
-        alloc(Layout::new::<PathBuf>()) as *mut PathBuf
-    });
-    static MODS_PATH: LazyCell<*mut PathBuf> = LazyCell::new(|| unsafe {
-        alloc(Layout::new::<PathBuf>()) as *mut PathBuf
-    });
-}
 
 pub fn sprout_home_dir() -> &'static Path {
     static HOME_DIR: LazyLock<PathBuf> = LazyLock::new(|| {
@@ -42,18 +31,3 @@ pub fn disabled_mods_dir() -> &'static Path {
     });
     DISABLED_DIR.as_path()
 }
-
-// pub fn get_data_dir() -> PathBuf {
-//     let mut path = dirs::data_dir().unwrap_or_else(|| {
-//         eprintln!("Unsupported operating system.");
-//         std::process::exit(1);
-//     });
-//     path.push(".sprout/");
-//     if !path.exists() {
-//         std::fs::create_dir(&path).unwrap_or_else(|_| {
-//             eprintln!("No permission to write to data directory.");
-//             std::process::exit(1);
-//         });
-//     };
-//     path
-// }

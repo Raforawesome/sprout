@@ -89,63 +89,6 @@ mod tests {
     }
 
     #[test]
-    fn test_get_raw_mod_data() {
-        use crate::smapi::fetcher::get_raw_mod_list;
-        let result = get_raw_mod_list();
-        assert!(result.is_ok());
-
-        let data = result.unwrap();
-        // println!("{data}");
-        println!("{}", &data[0..1000]);
-    }
-
-    #[test]
-    fn test_split_raw_arrays() {
-        use crate::libsprout::smapi::fetcher::get_raw_mod_list;
-        use crate::libsprout::smapi::mod_decoder::split_raw_arrays;
-
-        let result: String = get_raw_mod_list().unwrap();
-        let arrays: Vec<&str> = split_raw_arrays(&result);
-
-        println!("{}", arrays[0]);
-    }
-
-    #[test]
-    fn test_decode_all_mods() {
-        use crate::libsprout::smapi::fetcher::get_raw_mod_list;
-        use crate::libsprout::smapi::mod_decoder::{ModListing, split_raw_arrays};
-
-        let result: String = get_raw_mod_list().unwrap();
-        dbg!(&result);
-        let arrays: Vec<&str> = split_raw_arrays(&result);
-        let mods: Vec<ModListing> = arrays
-            .iter()
-            .map(|s| json5::from_str(s).expect("Failed to parse mod!"))
-            .collect();
-
-        dbg!(&mods[11]);
-    }
-
-    #[test]
-    fn find_specific_mod() {
-        use crate::libsprout::smapi::fetcher::get_raw_mod_list;
-        use crate::libsprout::smapi::mod_decoder::{ModListing, split_raw_arrays};
-
-        let result: String = get_raw_mod_list().unwrap();
-        let arrays: Vec<&str> = split_raw_arrays(&result);
-        let mods: Vec<ModListing> = arrays
-            .iter()
-            .map(|s| json5::from_str(s).expect("Failed to parse mod!"))
-            .collect();
-
-        let search = mods
-            .iter()
-            .find(|m| m.name.to_lowercase().contains("convenient"));
-
-        dbg!(search);
-    }
-
-    #[test]
     fn test_gh_decode() {
         use crate::libsprout::smapi::gh_decoder::{ModListing, parse_gh_data};
 

@@ -6,12 +6,10 @@
 //! Currently caching is not implemented, and it works on a simple
 //! no-DB file-scan system.
 
-use std::{sync, thread};
-
 use dioxus::{document::Stylesheet, logger::tracing::Level, prelude::*};
 use document::Script;
 use sprout::{
-    AppState, THEME, libsprout,
+    AppState, THEME,
     views::{import::ImportScreen, index::IndexScreen, mod_screen::ModScreen},
 };
 
@@ -46,12 +44,6 @@ fn App() -> Element {
 fn main() {
     // initialize dioxus logger with custom trace level
     dioxus::logger::init(Level::DEBUG).expect("Failed to initialize logger");
-
-    // force mod listings to be fetched on another thread as they take
-    // time to parse, and shouldn't be generated on-the-fly when required.
-    let _ = thread::spawn(|| {
-        sync::LazyLock::force(&libsprout::smapi::fetcher::MOD_LISTINGS);
-    });
 
     launch();
 }
