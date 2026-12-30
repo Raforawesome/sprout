@@ -8,8 +8,8 @@ use crate::{
 use dioxus::{desktop::window, document::eval, prelude::*};
 use rfd::AsyncFileDialog;
 use sprout_core::{
-    Error, GameDir, Import, Installer, LinkHandler, ModId, ModLibrary, Reason, Replacement, Result,
-    Scan, Unmet, Update, Updates, catalog,
+    Error, GameDir, GameLog, Import, Installer, LinkHandler, ModId, ModLibrary, Reason,
+    Replacement, Result, Scan, Trouble, Unmet, Update, Updates, catalog,
     nexus::{self, ApiKey, Download},
     updates,
 };
@@ -18,8 +18,10 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
-    time::Duration,
+    time::{Duration, SystemTime},
 };
+
+const LOG_INTERVAL: Duration = Duration::from_secs(3);
 
 /// A zip with mods.
 #[derive(Clone)]
@@ -67,6 +69,8 @@ struct ModList {
     /// Asked one at a time.
     questions: Signal<Vec<Question>>,
     disabling: Signal<Option<Disabling>>,
+    /// From the last time the game ran, or is running now.
+    log: Signal<Option<GameLog>>,
 }
 
 impl ModList {
@@ -136,6 +140,25 @@ impl ModList {
         self.rescan(state);
         state.end_work();
         done
+    }
+
+    /// Reads the game's log now and whenever it changes.
+    async fn watch_log(mut self, state: AppState) {
+        let (Some(path), Some(game)) = (GameLog::default_path(), state.game()) else {
+            return;
+        };
+        let mut seen = None;
+        loop {
+            let written = path.metadata().and_then(|file| file.modified()).ok();
+            if written != seen {
+                seen = written;
+                let (path, game) = (path.clone(), game.clone());
+                let read = tokio::task::spawn_blocking(move || GameLog::read(&path, &game));
+                // There may be no log yet, which isn't a problem.
+                self.log.set(read.await.ok().and_then(|log| log.ok()?));
+            }
+            tokio::time::sleep(LOG_INTERVAL).await;
+        }
     }
 
     async fn check_for_updates(mut self, state: AppState) {
@@ -302,6 +325,7 @@ pub fn ModScreen() -> Element {
         progress: use_signal(Progress::default),
         questions: use_signal(Vec::new),
         disabling: use_signal(|| None),
+        log: use_signal(|| None),
     };
     use_hook(|| list.rescan(state));
     use_future(move || async move {
@@ -313,6 +337,7 @@ pub fn ModScreen() -> Element {
             }
         }
     });
+    use_future(move || list.watch_log(state));
     use_future(move || async move {
         let Some(library) = state.library() else {
             return;
@@ -331,6 +356,7 @@ pub fn ModScreen() -> Element {
             class: "flex-1 min-h-0 flex flex-col gap-3 px-5 pt-1 pb-4",
             Toolbar { list }
             ModTable { list }
+            LastGame { list }
             Problems { list }
             MissingNeeds { list }
             Unchecked { list }
@@ -911,6 +937,7 @@ fn ModTable(list: ModList) -> Element {
     let scan = list.scan.read();
     let selected = list.selected.read();
     let updates = list.updates.read();
+    let log = list.log.read();
 
     let rows = scan.mods.iter().enumerate().map(|(i, m)| {
         let id = m.id.clone();
@@ -952,6 +979,9 @@ fn ModTable(list: ModList) -> Element {
                 td {
                     class: if m.is_enabled() { "text-base-content" } else { "text-base-content/70" },
                     "{m.manifest.name}"
+                    if let Some(trouble) = log.as_ref().and_then(|log| log.trouble(m, &scan)) {
+                        LastTime { trouble }
+                    }
                     for unmet in scan.unmet(m) {
                         Need { key: "{unmet.unique_id}", list, unmet }
                     }
@@ -1113,6 +1143,116 @@ async fn open_mod_page(id: String, name: String) -> std::result::Result<(), Stri
     open_in_browser(&page.url)
 }
 
+/// What happened to a mod in the last game, on one line until it's opened.
+#[component]
+fn LastTime(trouble: Trouble) -> Element {
+    let (class, title, preview, details) = match trouble {
+        Trouble::NotLoaded(reason) => {
+            let title = "Didn't load last time".to_string();
+            ("caution", title, Some(reason.clone()), reason)
+        }
+        // The mod may well work, and few people can tell from the message.
+        Trouble::Errors { count, first } => {
+            let title = match count {
+                1 => "1 error last time".to_string(),
+                _ => format!("{count} errors last time"),
+            };
+            ("text-base-content/60", title, None, first)
+        }
+    };
+    rsx! {
+        details {
+            class: "group mt-1 max-w-[55vw] text-sm {class}",
+            // The row behind this selects the mod.
+            onclick: |evt| evt.stop_propagation(),
+            summary {
+                class: "cursor-pointer truncate",
+                "{title}"
+                if let Some(preview) = preview {
+                    span { class: "group-open:hidden", ": {preview}" }
+                }
+            }
+            p { class: "copyable break-words first-letter:uppercase", "{details}" }
+        }
+    }
+}
+
+/// What went wrong the last time the game ran. The rows have the details.
+#[component]
+fn LastGame(list: ModList) -> Element {
+    let state = use_context::<AppState>();
+    let log = list.log.read();
+    let Some(log) = log.as_ref() else {
+        return rsx! {};
+    };
+    let scan = list.scan.read();
+    let (mut not_loaded, mut with_errors) = (0, 0);
+    for m in &scan.mods {
+        match log.trouble(m, &scan) {
+            Some(Trouble::NotLoaded(_)) => not_loaded += 1,
+            Some(Trouble::Errors { .. }) => with_errors += 1,
+            None => {}
+        }
+    }
+    let count = |count: usize, what: &str| match count {
+        0 => None,
+        1 => Some(format!("1 mod {what}")),
+        _ => Some(format!("{count} mods {what}")),
+    };
+    let parts = [
+        log.has_crashed.then(|| "the game crashed".to_string()),
+        count(not_loaded, "didn't load"),
+        count(with_errors, "had errors"),
+    ];
+    let parts: Vec<_> = parts.into_iter().flatten().collect();
+    if parts.is_empty() {
+        return rsx! {};
+    }
+    let when = ago(log.written);
+    let path = log.path.clone();
+    rsx! {
+        div {
+            class: "flex flex-row items-center gap-2 text-sm caution",
+            p { role: "status", "Last game, {when}: {parts.join(\", \")}" }
+            button {
+                class: "btn btn-xs btn-tint tint-primary",
+                title: "To ask for help, share this file on smapi.io/log",
+                onclick: move |_| {
+                    if let Err(e) = open_file(&path) {
+                        state.report([format!("Couldn't open {}: {e}", path.display())]);
+                    }
+                },
+                "Open Log"
+            }
+        }
+    }
+}
+
+fn ago(time: SystemTime) -> String {
+    let minutes = time.elapsed().unwrap_or_default().as_secs() / 60;
+    let (count, unit) = match minutes {
+        0 => return "just now".to_string(),
+        1..60 => (minutes, "minute"),
+        60..1440 => (minutes / 60, "hour"),
+        _ => (minutes / 1440, "day"),
+    };
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} {unit}{plural} ago")
+}
+
+/// Opens a file in the app that the user has for it.
+fn open_file(path: &Path) -> std::io::Result<()> {
+    let program = match std::env::consts::OS {
+        "macos" => "open",
+        "windows" => "explorer",
+        _ => "xdg-open",
+    };
+    let mut child = std::process::Command::new(program).arg(path).spawn()?;
+    // Finished processes linger on Unix until something waits for them.
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
 /// Sums up what's on the rows, since those may be out of sight.
 #[component]
 fn MissingNeeds(list: ModList) -> Element {
@@ -1187,5 +1327,19 @@ fn Problems(list: ModList) -> Element {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rounds_down_how_long_ago_it_was() {
+        let ago = |seconds| ago(SystemTime::now() - Duration::from_secs(seconds));
+        assert_eq!(ago(59), "just now");
+        assert_eq!(ago(60), "1 minute ago");
+        assert_eq!(ago(3 * 3600 - 1), "2 hours ago");
+        assert_eq!(ago(49 * 3600), "2 days ago");
     }
 }

@@ -24,6 +24,11 @@ body {
     /* margin: 0;
     padding: 0; */
 }
+/* For text that's useful elsewhere, such as when asking for help. */
+.copyable {
+    -webkit-user-select: text;
+    user-select: text;
+}
 
 .material-symbols-outlined {
     font-family: "Material Symbols Outlined";
