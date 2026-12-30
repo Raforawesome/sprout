@@ -1,4 +1,4 @@
-use crate::AppState;
+use crate::{AppState, state::DEFAULT_THEME};
 use dioxus::{
     document::{Script, Stylesheet},
     prelude::*,
@@ -12,7 +12,7 @@ pub fn Shell(children: Element) -> Element {
             .map(provide_context)
             .map_err(|e| e.to_string())
     });
-    let theme = state.as_ref().map_or("dark", AppState::theme);
+    let theme = state.as_ref().map_or(DEFAULT_THEME, AppState::theme);
 
     rsx! {
         style { {font_faces()} }

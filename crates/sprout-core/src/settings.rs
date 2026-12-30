@@ -30,6 +30,10 @@ impl DataDir {
         self.0.join("disabled")
     }
 
+    pub(crate) fn nexus_key_file(&self) -> PathBuf {
+        self.0.join("nexus-key")
+    }
+
     fn settings_file(&self) -> PathBuf {
         self.0.join("settings.json")
     }

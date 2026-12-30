@@ -1,6 +1,7 @@
 //! Sprout's user interface. The mod management itself is in `sprout-core`.
 
 pub mod components;
+pub mod links;
 mod state;
 pub mod views;
 

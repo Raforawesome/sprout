@@ -13,6 +13,7 @@
 - **Play** starts the game with SMAPI.
 - **Check for updates** to SMAPI and your mods. Sprout links to the new versions and doesn't install them for you.
 - **Spot problems**, such as mods that need a newer version of SMAPI.
+- **Install from Nexus Mods** with the site's "Mod Manager Download" button (macOS only so far).
 - **Find mods** in SMAPI's list of known mods, with warnings about broken and abandoned ones.
 - **Import and export** mods as zip files.
 - **Themes**, including two inspired by the game.
@@ -32,6 +33,7 @@ Good to know:
 - Disabled mods are moved out of the game's `Mods` folder and into Sprout's own, so SMAPI doesn't load them. Deleted mods go to the system trash.
 - Close the game before changing mods. SMAPI only loads them when the game starts.
 - Steam copies start through Steam on macOS and Linux. On Windows, Sprout starts SMAPI directly, because Steam would start the game without it.
+- Installing from Nexus Mods needs your personal API key, which you add in the settings. Sprout keeps it in a file that only your user account can read, and only sends it to Nexus Mods.
 - Checking for updates sends the IDs, versions and update sources of your mods, your SMAPI version and your operating system to [smapi.io](https://smapi.io). This only happens when you click the button.
 
 ## Development

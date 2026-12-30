@@ -11,6 +11,7 @@ mod game;
 mod launch;
 mod library;
 mod manifest;
+pub mod nexus;
 mod settings;
 mod smapi;
 pub mod updates;

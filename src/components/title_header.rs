@@ -1,4 +1,4 @@
-use crate::{AppState, state::THEMES};
+use crate::{AppState, components::NexusAccount, state::THEMES};
 use dioxus::{
     desktop::window,
     document::{Stylesheet, eval},
@@ -124,7 +124,8 @@ fn SettingsModal() -> Element {
                         }
                         button {
                             class: "btn btn-sm",
-                            disabled: state.is_busy(),
+                            // This would interrupt a download.
+                            disabled: state.is_busy() || state.is_downloading(),
                             onclick: |_| {
                                 eval("document.getElementById('settings_modal').close()");
                                 navigator().push("/import");
@@ -132,6 +133,11 @@ fn SettingsModal() -> Element {
                             "Change"
                         }
                     }
+                }
+
+                // Only macOS passes the site's links on to Sprout so far.
+                if cfg!(target_os = "macos") {
+                    NexusAccount {}
                 }
 
                 div {

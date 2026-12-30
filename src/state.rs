@@ -19,6 +19,9 @@ pub const THEMES: [&str; 14] = [
     "stardew night",
 ];
 
+/// Used until the user picks a theme.
+pub const DEFAULT_THEME: &str = "stardew night";
+
 /// State shared by every screen of a window.
 #[derive(Clone, Copy)]
 pub struct AppState {
@@ -27,6 +30,7 @@ pub struct AppState {
     game: Signal<Option<GameDir>>,
     library: Signal<Option<ModLibrary>>,
     busy: Signal<bool>,
+    downloading: Signal<bool>,
     messages: Signal<Vec<String>>,
 }
 
@@ -44,8 +48,13 @@ impl AppState {
             game: Signal::new(None),
             library: Signal::new(None),
             busy: Signal::new(false),
+            downloading: Signal::new(false),
             messages: Signal::new(messages),
         })
+    }
+
+    pub fn data(&self) -> DataDir {
+        self.data.peek().clone()
     }
 
     pub fn settings(&self) -> Settings {
@@ -57,7 +66,7 @@ impl AppState {
         THEMES
             .into_iter()
             .find(|theme| Some(*theme) == saved.as_deref())
-            .unwrap_or("dark")
+            .unwrap_or(DEFAULT_THEME)
     }
 
     /// The open mod library, or `None` until a game folder is chosen.
@@ -77,6 +86,15 @@ impl AppState {
 
     pub fn set_busy(mut self, busy: bool) {
         self.busy.set(busy);
+    }
+
+    /// Whether a mod is being downloaded.
+    pub fn is_downloading(&self) -> bool {
+        (self.downloading)()
+    }
+
+    pub fn set_downloading(mut self, downloading: bool) {
+        self.downloading.set(downloading);
     }
 
     pub fn open_game(mut self, folder: &Path) -> Result<()> {

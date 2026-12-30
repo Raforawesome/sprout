@@ -1,7 +1,11 @@
-use crate::{AppState, components::TitleHeader, launch_config, views::DownloadWindow};
+use crate::{AppState, components::TitleHeader, launch_config, links, views::DownloadWindow};
 use dioxus::{desktop::window, prelude::*};
 use rfd::AsyncFileDialog;
-use sprout_core::{ModId, ModLibrary, Result, Scan, Update, Updates, updates};
+use sprout_core::{
+    Error, ModId, ModLibrary, Result, Scan, Update, Updates,
+    nexus::{ApiKey, Download, DownloadLink, Nexus},
+    updates,
+};
 use std::{collections::HashSet, time::Duration};
 
 /// The mods on screen and what's happening to them.
@@ -99,6 +103,37 @@ impl ModList {
         let moved = moved.into_iter().filter(|(_, old)| selected.contains(old));
         self.selected.write().extend(moved.map(|(new, _)| new));
     }
+
+    /// Downloads and installs a mod from Nexus Mods, and leaves it selected.
+    async fn install_link(mut self, state: AppState, link: &str) {
+        state.set_downloading(true);
+        let download = download(state, link).await;
+        state.set_downloading(false);
+        let download = match download {
+            Ok(download) => download,
+            Err(e) => return state.report([e.to_string()]),
+        };
+
+        let ids = |list: Self| -> HashSet<ModId> {
+            let scan = list.scan.peek();
+            scan.mods.iter().map(|m| m.id.clone()).collect()
+        };
+        let before = ids(self);
+        self.run(state, move |library| {
+            vec![library.import_zip(download.path())]
+        })
+        .await;
+        let installed: HashSet<_> = ids(self).difference(&before).cloned().collect();
+        if !installed.is_empty() {
+            self.selected.set(installed);
+        }
+    }
+}
+
+async fn download(state: AppState, link: &str) -> Result<Download> {
+    let link = DownloadLink::parse(link)?;
+    let key = ApiKey::load(&state.data())?.ok_or(Error::NexusKeyMissing)?;
+    Nexus::new(key)?.download(&link).await
 }
 
 #[component]
@@ -111,6 +146,11 @@ pub fn ModScreen() -> Element {
         checking: use_signal(|| false),
     };
     use_hook(|| list.rescan(state));
+    use_future(move || async move {
+        loop {
+            list.install_link(state, &links::next().await).await;
+        }
+    });
 
     rsx! {
         TitleHeader { sub_title: "Mod List" }
@@ -135,6 +175,7 @@ pub fn ModScreen() -> Element {
 fn Toolbar(list: ModList) -> Element {
     let state = use_context::<AppState>();
     let busy = state.is_busy();
+    let downloading = state.is_downloading();
     let checking = (list.checking)();
 
     let import = move |_| async move {
@@ -176,8 +217,15 @@ fn Toolbar(list: ModList) -> Element {
                 Icon { name: "place_item" }
                 "Import"
             }
-            if busy {
+            if busy || downloading {
                 span { class: "loading loading-spinner loading-sm text-base-content/60" }
+            }
+            if downloading {
+                p {
+                    class: "text-sm text-base-content/60 whitespace-nowrap",
+                    role: "status",
+                    "Downloading from Nexus Mods"
+                }
             }
             div {
                 class: "flex-1 text-right text-sm text-base-content/60",
