@@ -7,7 +7,7 @@ use crate::{
     },
 };
 use dioxus::prelude::*;
-use sprout_core::{Container, Depth, Farm, Item, Save};
+use sprout_core::{Animal, Bond, Building, Container, Depth, Farm, Friend, Item, Mood, Save};
 use std::collections::BTreeMap;
 
 /// More would only slow the window down. Searching finds the rest.
@@ -18,6 +18,8 @@ const MARGIN: i32 = 2;
 #[derive(Clone, Copy, PartialEq)]
 enum Section {
     Overview,
+    Friends,
+    Farm,
     Items,
     Backups,
 }
@@ -79,6 +81,8 @@ pub fn FarmView(farms: Farms, save: Save, on_close: EventHandler<()>) -> Element
             role: "tablist",
             for (label, this) in [
                 ("Overview", Section::Overview),
+                ("Friends", Section::Friends),
+                ("Farm", Section::Farm),
                 ("Items", Section::Items),
                 ("Backups", Section::Backups),
             ] {
@@ -104,6 +108,12 @@ pub fn FarmView(farms: Farms, save: Save, on_close: EventHandler<()>) -> Element
             },
             (Section::Overview, Some(Some(Ok(farm)))) => rsx! {
                 Overview { farm: farm.clone() }
+            },
+            (Section::Friends, Some(Some(Ok(farm)))) => rsx! {
+                Friends { friends: farm.friends.clone() }
+            },
+            (Section::Farm, Some(Some(Ok(farm)))) => rsx! {
+                Farmland { farm: farm.clone() }
             },
             (Section::Items, Some(Some(Ok(farm)))) => rsx! {
                 Items { farm: farm.clone() }
@@ -175,10 +185,18 @@ fn Overview(farm: Farm) -> Element {
     };
     let pets = match farm.pets.is_empty() {
         true => "None".to_string(),
-        false => farm.pets.join(", "),
+        false => farm
+            .pets
+            .iter()
+            .map(|pet| pet.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", "),
     };
     // Everyone the farmer has met is in there.
-    let friends = farm.friends.iter().filter(|f| f.hearts > 0 || f.is_married);
+    let friends = farm
+        .friends
+        .iter()
+        .filter(|f| f.hearts > 0 || f.is_spouse());
     let friends: Vec<_> = friends.collect();
     let more_friends = friends.len().saturating_sub(4);
     let more_quests = farm.quests.len().saturating_sub(4);
@@ -220,14 +238,9 @@ fn Overview(farm: Farm) -> Element {
                     for friend in friends.iter().take(4) {
                         div {
                             class: "flex flex-row items-center gap-2 py-0.5",
-                            title: if friend.is_married { "Married" },
+                            title: if let Some(bond) = bond_name(friend.bond) { "{bond}" },
                             span { class: "flex-1 min-w-0 truncate text-base-content", "{friend.name}" }
-                            span {
-                                class: "hearts",
-                                "aria-label": "{counted(friend.hearts, \"heart\")}",
-                                {"♥".repeat(friend.hearts.min(14) as usize)}
-                                span { class: "opacity-20", {"♥".repeat(10_usize.saturating_sub(friend.hearts as usize))} }
-                            }
+                            Hearts { count: friend.hearts, max: friend.max_hearts.max(10) }
                         }
                     }
                     if more_friends > 0 {
@@ -237,8 +250,8 @@ fn Overview(farm: Farm) -> Element {
                 Card {
                     title: "Farm",
                     Fact { label: "House", value: house }
-                    Fact { label: "Crops", value: with_commas(farm.crops as u64) }
-                    Fact { label: "Animals", value: with_commas(farm.animals as u64) }
+                    Fact { label: "Crops", value: with_commas(farm.crops.iter().map(|crop| crop.count as u64).sum()) }
+                    Fact { label: "Animals", value: with_commas(farm.animals.len() as u64) }
                     Fact { label: "Pets", value: pets }
                 }
                 Card {
@@ -258,6 +271,227 @@ fn Overview(farm: Farm) -> Element {
                     }
                     if more_quests > 0 {
                         p { class: "mt-1 text-base-content/60", "and {more_quests} more" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn Hearts(count: u64, max: u64) -> Element {
+    let missing = max.saturating_sub(count);
+    rsx! {
+        span {
+            class: "hearts",
+            role: "img",
+            "aria-label": "{count} of {max} hearts",
+            {"♥".repeat(count as usize)}
+            span { class: "opacity-20", {"♥".repeat(missing as usize)} }
+        }
+    }
+}
+
+fn bond_name(bond: Bond) -> Option<&'static str> {
+    match bond {
+        Bond::Friend => None,
+        Bond::Dating => Some("Dating"),
+        Bond::Engaged => Some("Engaged"),
+        Bond::Married => Some("Married"),
+        Bond::Roommate => Some("Roommate"),
+        Bond::Divorced => Some("Divorced"),
+    }
+}
+
+fn next_heart(friend: &Friend) -> String {
+    match friend.next_heart {
+        Some(points) => format!("{} to go", counted(points, "point")),
+        None if friend.needs_bouquet() => "Needs a bouquet".to_string(),
+        None => "Can't go higher".to_string(),
+    }
+}
+
+/// Everyone the farmer has met.
+#[component]
+fn Friends(friends: Vec<Friend>) -> Element {
+    rsx! {
+        div {
+            class: "frame flex-1 min-h-0 overflow-y-auto bg-base-300 rounded-box border border-base-content/20",
+            table {
+                class: "table table-pin-rows",
+                thead {
+                    tr {
+                        class: "bg-base-300",
+                        th { "Name" }
+                        th { "Hearts" }
+                        th { "Next heart" }
+                        th { "Gifts this week" }
+                    }
+                }
+                tbody {
+                    for (i, friend) in friends.iter().enumerate() {
+                        tr {
+                            key: "{friend.name}",
+                            class: if i % 2 == 1 { "bg-base-200" },
+                            td {
+                                class: "text-base-content",
+                                "{friend.name}"
+                                if let Some(bond) = bond_name(friend.bond) {
+                                    span { class: "ml-2 text-base-content/60", "{bond}" }
+                                }
+                            }
+                            td {
+                                Hearts { count: friend.hearts, max: friend.max_hearts.max(10) }
+                            }
+                            td { class: "text-base-content/70", {next_heart(friend)} }
+                            td { class: "text-base-content/70", "{friend.gifts_this_week}" }
+                        }
+                    }
+                }
+            }
+            if friends.is_empty() {
+                p { class: "p-8 text-center text-base-content/60", "Nobody yet" }
+            }
+        }
+    }
+}
+
+/// Such as "36 ready, 144 in 2 days".
+fn when_ready(ready: &[(u32, usize)]) -> String {
+    const MOST: usize = 3;
+    let parts = ready.iter().take(MOST).map(|(days, count)| match days {
+        0 => format!("{count} ready"),
+        1 => format!("{count} tomorrow"),
+        days => format!("{count} in {days} days"),
+    });
+    let mut parts: Vec<_> = parts.collect();
+    let later: usize = ready.iter().skip(MOST).map(|(_, count)| count).sum();
+    if later > 0 {
+        parts.push(format!("{later} later"));
+    }
+    parts.join(", ")
+}
+
+/// The same kind of building is often there several times.
+fn count_buildings(buildings: &[Building]) -> Vec<(String, String)> {
+    let mut rows: Vec<(u64, Building)> = vec![];
+    for building in buildings {
+        let is_same = |row: &Building| {
+            row.name == building.name && row.days_left == 0 && building.days_left == 0
+        };
+        match rows.iter_mut().find(|(_, row)| is_same(row)) {
+            Some((count, row)) => {
+                *count += 1;
+                if let (Some(total), Some(more)) = (&mut row.animals, building.animals) {
+                    *total = (total.0 + more.0, total.1 + more.1);
+                }
+            }
+            None => rows.push((1, building.clone())),
+        }
+    }
+    let rows = rows.into_iter().map(|(count, building)| {
+        let name = match count {
+            1 => building.name,
+            _ => format!("{} × {count}", building.name),
+        };
+        let about = match (building.days_left, building.animals) {
+            (0, Some((has, space))) => format!("{has} of {}", counted(space, "animal")),
+            (0, None) => String::new(),
+            (days, _) => format!("Done in {}", counted(days, "day")),
+        };
+        (name, about)
+    });
+    rows.collect()
+}
+
+#[component]
+fn AnimalRow(animal: Animal) -> Element {
+    let mood = match animal.mood {
+        Some(Mood::Sad) => "Sad",
+        Some(Mood::Fine) => "Fine",
+        Some(Mood::Happy) => "Happy",
+        None => "",
+    };
+    rsx! {
+        div {
+            class: "flex flex-row items-center gap-3 py-0.5",
+            span {
+                class: "flex-1 min-w-0 truncate text-base-content",
+                "{animal.name}"
+                span { class: "ml-2 text-base-content/60", "{animal.kind}" }
+            }
+            span {
+                class: if animal.mood == Some(Mood::Sad) { "caution" } else { "text-base-content/60" },
+                "{mood}"
+            }
+            Hearts { count: animal.hearts, max: 5 }
+        }
+    }
+}
+
+/// Crops, animals and buildings.
+#[component]
+fn Farmland(farm: Farm) -> Element {
+    let has_animals = !(farm.animals.is_empty() && farm.pets.is_empty());
+    rsx! {
+        div {
+            class: "flex-1 min-h-0 overflow-y-auto flex flex-col gap-3",
+            div {
+                class: "frame shrink-0 bg-base-300 rounded-box border border-base-content/20",
+                table {
+                    class: "table table-sm",
+                    thead {
+                        tr {
+                            th { "Crop" }
+                            th { "Where" }
+                            th { "How many" }
+                            th { "When it's ready, if it's watered" }
+                        }
+                    }
+                    tbody {
+                        for (i, crop) in farm.crops.iter().enumerate() {
+                            tr {
+                                key: "{crop.name} {crop.area}",
+                                class: if i % 2 == 1 { "bg-base-200" },
+                                td { class: "text-base-content", "{crop.name}" }
+                                td { class: "text-base-content/70", "{crop.area}" }
+                                td { class: "font-semibold text-base-content", {with_commas(crop.count as u64)} }
+                                td {
+                                    class: if crop.ready[0].0 == 0 { "text-primary" } else { "text-base-content/70" },
+                                    {when_ready(&crop.ready)}
+                                }
+                            }
+                        }
+                    }
+                }
+                if farm.crops.is_empty() {
+                    p { class: "p-6 text-center text-sm text-base-content/60", "Nothing is growing" }
+                }
+            }
+            div {
+                class: "grid grid-cols-2 gap-3 shrink-0",
+                Card {
+                    title: "Animals",
+                    if !has_animals {
+                        p { class: "text-base-content/60", "None" }
+                    }
+                    for animal in farm.pets.iter().chain(&farm.animals) {
+                        AnimalRow { animal: animal.clone() }
+                    }
+                }
+                Card {
+                    title: "Buildings",
+                    for (name, about) in count_buildings(&farm.buildings) {
+                        div {
+                            class: "flex flex-row gap-3 py-0.5",
+                            span { class: "flex-1 min-w-0 truncate text-base-content", "{name}" }
+                            span { class: "text-base-content/60", "{about}" }
+                        }
+                    }
+                    if farm.hay_space > 0 {
+                        div { class: "mt-2 pt-2 border-t border-base-content/10",
+                            Fact { label: "Hay", value: format!("{} of {}", farm.hay, farm.hay_space) }
+                        }
                     }
                 }
             }
@@ -505,6 +739,40 @@ fn ChestMap(farm: Farm, item: Item, area: String) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_when_crops_are_ready() {
+        assert_eq!(when_ready(&[(0, 36)]), "36 ready");
+        assert_eq!(
+            when_ready(&[(0, 1), (1, 2), (3, 4), (5, 6), (7, 8)]),
+            "1 ready, 2 tomorrow, 4 in 3 days, 14 later"
+        );
+    }
+
+    #[test]
+    fn counts_the_same_buildings_together() {
+        let building = |name: &str, animals, days_left| Building {
+            name: name.into(),
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 1,
+            animals,
+            days_left,
+        };
+        let rows = count_buildings(&[
+            building("Barn", Some((1, 4)), 0),
+            building("Silo", None, 0),
+            building("Barn", Some((2, 4)), 0),
+            building("Silo", None, 2),
+        ]);
+        let expected = [
+            ("Barn × 2", "3 of 8 animals"),
+            ("Silo", ""),
+            ("Silo", "Done in 2 days"),
+        ];
+        assert_eq!(rows, expected.map(|(a, b)| (a.into(), b.into())));
+    }
 
     #[test]
     fn frames_what_matters() {
