@@ -10,6 +10,12 @@ on:
   push:
     tags:
       - "v*"
+  # Builds everything without releasing it.
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - "Dioxus.toml"
+      - "packaging/**"
 
 env:
   CARGO_TERM_COLOR: always
@@ -104,10 +110,54 @@ jobs:
           name: ${{ env.RELEASE_NAME }}-macos-${{ matrix.arch }}
           path: bundle/${{ env.RELEASE_NAME }}-macos-${{ matrix.arch }}.zip
 
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install the Dioxus CLI
+        uses: taiki-e/install-action@v2
+        with:
+          tool: dioxus-cli@${{ env.DX_VERSION }}
+
+      - name: Cache Dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Build Release
+        run: dx bundle --desktop --release --package-types nsis --out-dir bundle
+
+      - name: Package Artifact
+        run: |
+          $installer = @(Get-ChildItem bundle -Recurse -Filter *.exe | Where-Object Name -Match "setup")
+          if ($installer.Count -ne 1) { Get-ChildItem bundle -Recurse; throw "Expected one installer" }
+          Copy-Item $installer[0].FullName "${{ env.RELEASE_NAME }}-windows-x86_64-setup.exe"
+
+      - name: Try the Installer
+        run: ./packaging/try-windows.ps1 "${{ env.RELEASE_NAME }}-windows-x86_64-setup.exe"
+
+      - name: Upload Screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshot-of-windows
+          path: screenshot.png
+          if-no-files-found: ignore
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.RELEASE_NAME }}-windows-x86_64
+          path: ${{ env.RELEASE_NAME }}-windows-x86_64-setup.exe
+
   create-release:
     permissions:
       contents: write
-    needs: [build-linux, build-macos]
+    needs: [build-linux, build-macos, build-windows]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
 
@@ -133,6 +183,6 @@ jobs:
           name: Sprout ${{ env.VERSION }}
           draft: true
           files: |
-            artifacts/*/*
+            artifacts/${{ env.RELEASE_NAME }}-*/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

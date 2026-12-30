@@ -85,6 +85,8 @@ pub enum Error {
          another account. Press the download button on the mod's page again"
     )]
     NexusRefused,
+    #[error("Couldn't make Sprout open the links from Nexus Mods: {0}")]
+    LinkHandler(String),
     #[error("That file is no longer on Nexus Mods")]
     NexusNotFound,
     #[error("You've reached the Nexus Mods request limit. Try again in an hour")]

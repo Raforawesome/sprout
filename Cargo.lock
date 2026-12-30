@@ -4648,6 +4648,7 @@ name = "sprout-core"
 version = "0.1.0"
 dependencies = [
  "dirs",
+ "getrandom 0.3.4",
  "json5",
  "reqwest",
  "serde",
@@ -4657,6 +4658,7 @@ dependencies = [
  "thiserror 2.0.27",
  "tokio",
  "trash",
+ "windows-registry",
  "zip",
 ]
 

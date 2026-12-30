@@ -34,6 +34,16 @@ impl DataDir {
         self.0.join("nexus-key")
     }
 
+    /// Locked by the Sprout that receives links.
+    pub(crate) fn lock_file(&self) -> PathBuf {
+        self.0.join("links.lock")
+    }
+
+    /// Where to send links to.
+    pub(crate) fn address_file(&self) -> PathBuf {
+        self.0.join("links-address")
+    }
+
     fn settings_file(&self) -> PathBuf {
         self.0.join("settings.json")
     }

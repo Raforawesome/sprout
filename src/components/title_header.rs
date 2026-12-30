@@ -18,12 +18,16 @@ pub fn TitleHeader(sub_title: String) -> Element {
                 button {
                     class: "material-symbols-outlined title-button",
                     style: "color:#ff9f43",
+                    title: "Minimize",
+                    "aria-label": "Minimize",
                     onclick: |_| window().set_minimized(true),
                     "close_fullscreen"
                 }
                 button {
                     class: "material-symbols-outlined title-button",
                     style: "color:#ee5253",
+                    title: "Close",
+                    "aria-label": "Close",
                     onclick: |_| window().close(),
                     "cancel"
                 }
@@ -130,10 +134,7 @@ fn SettingsModal() -> Element {
                     }
                 }
 
-                // Only macOS passes the site's links on to Sprout so far.
-                if cfg!(target_os = "macos") {
-                    NexusAccount {}
-                }
+                NexusAccount {}
 
                 div {
                     class: "flex flex-col gap-2",

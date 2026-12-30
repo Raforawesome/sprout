@@ -50,7 +50,11 @@ pub fn ImportScreen() -> Element {
                     if let Some(error) = error() {
                         "{error}"
                     } else {
-                        "Pick the Stardew Valley folder, or the one containing Stardew Valley.app."
+                        if cfg!(target_os = "macos") {
+                            "Pick the Stardew Valley folder, or the one containing Stardew Valley.app."
+                        } else {
+                            "Pick the Stardew Valley folder."
+                        }
                     }
                 }
             }

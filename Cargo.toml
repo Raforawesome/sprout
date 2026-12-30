@@ -17,3 +17,10 @@ webbrowser = "1"
 [lints.clippy]
 # Triggered by the code that `rsx!` generates for `"{value}"`.
 useless_format = "allow"
+
+[profile.release]
+# About 40% smaller on macOS. This still unwinds on panics, so that one in a task
+# doesn't close the app.
+codegen-units = 1
+lto = "fat"
+strip = "symbols"
