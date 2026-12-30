@@ -295,3 +295,8 @@ div[data-theme="stardew night"] {
 [data-theme^="stardew"] .btn-primary:not(:disabled) {
     border-color: var(--rim);
 }
+
+/* The plain warning color is too pale to read on light themes. */
+.caution {
+    color: color-mix(in oklab, var(--color-warning) 50%, var(--color-base-content));
+}

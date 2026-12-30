@@ -569,7 +569,7 @@ fn ConfirmDelete(
                     }
                 }
                 if !dependents.is_empty() {
-                    p { class: "text-warning", "These mods need them and will stop working:" }
+                    p { class: "caution", "Other mods that will stop working:" }
                     ul {
                         class: "mt-2 max-h-40 overflow-y-auto list-disc list-inside",
                         for name in dependents {
@@ -627,7 +627,7 @@ fn ConfirmDisable(list: ModList) -> Element {
                 }
                 p {
                     class: "text-sm text-base-content/70",
-                    "SMAPI won't load them without it. You can disable them too."
+                    "Mods don't load without the ones they need. You can disable these too."
                 }
                 div {
                     class: "modal-action",
@@ -745,7 +745,7 @@ fn SmapiVersion(list: ModList) -> Element {
                     }
                 }
             } else {
-                p { class: "text-warning", "SMAPI not found" }
+                p { class: "caution", "SMAPI not found" }
                 button {
                     class: "btn btn-sm h-9 btn-tint tint-primary",
                     title: "Mods need SMAPI to work",
@@ -892,7 +892,7 @@ fn Unchecked(list: ModList) -> Element {
     }
     rsx! {
         details {
-            class: "text-sm text-warning",
+            class: "text-sm caution",
             summary { "Mods that couldn't be checked for updates: {unchecked.len()}" }
             ul {
                 class: "max-h-32 overflow-y-auto break-words",
@@ -1056,7 +1056,7 @@ fn Need(list: ModList, unmet: Unmet) -> Element {
     let text = describe(&name, &reason);
     rsx! {
         div {
-            class: "mt-1 flex flex-row items-center gap-2 text-sm text-warning",
+            class: "mt-1 flex flex-row items-center gap-2 text-sm caution",
             span { "{text}" }
             if let Reason::Disabled(id) = reason {
                 button {
@@ -1128,7 +1128,7 @@ fn MissingNeeds(list: ModList) -> Element {
     }
     rsx! {
         details {
-            class: "text-sm text-warning",
+            class: "text-sm caution",
             summary { "Mods that won't load without other mods: {affected.len()}" }
             ul {
                 class: "max-h-32 overflow-y-auto break-words",
@@ -1178,7 +1178,7 @@ fn Problems(list: ModList) -> Element {
     }
     rsx! {
         details {
-            class: "text-sm text-warning",
+            class: "text-sm caution",
             summary { "Mods that couldn't be read: {scan.problems.len()}" }
             ul {
                 class: "max-h-32 overflow-y-auto break-words",
