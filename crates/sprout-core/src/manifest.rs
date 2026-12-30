@@ -14,6 +14,72 @@ pub struct Manifest {
     /// Where to look for updates, such as `Nexus:541`.
     #[serde(rename = "updatekeys", default, deserialize_with = "strings")]
     pub update_keys: Vec<String>,
+    /// The mod that reads this one, if this is a content pack.
+    #[serde(
+        rename = "contentpackfor",
+        default,
+        deserialize_with = "content_pack_for"
+    )]
+    content_pack_for: Option<Dependency>,
+    #[serde(default, deserialize_with = "dependencies")]
+    dependencies: Vec<Dependency>,
+}
+
+/// Another mod that a mod uses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dependency {
+    pub unique_id: String,
+    pub minimum_version: Option<String>,
+    pub is_required: bool,
+}
+
+impl Dependency {
+    fn read(value: Value) -> Option<Self> {
+        let Value::Object(fields) = value else {
+            return None;
+        };
+        let fields = lowercase_keys(fields);
+        let text = |key: &str| {
+            let text = fields.get(key)?.as_str()?.trim();
+            (!text.is_empty()).then(|| text.to_string())
+        };
+        let is_optional = match fields.get("isrequired") {
+            Some(Value::Bool(required)) => !required,
+            Some(Value::String(text)) => text.trim().eq_ignore_ascii_case("false"),
+            _ => false,
+        };
+        Some(Self {
+            unique_id: text("uniqueid")?,
+            minimum_version: text("minimumversion"),
+            is_required: !is_optional,
+        })
+    }
+}
+
+fn content_pack_for<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<Dependency>, D::Error> {
+    let dependency = Dependency::read(Value::deserialize(deserializer)?);
+    Ok(dependency.map(|dependency| Dependency {
+        is_required: true,
+        ..dependency
+    }))
+}
+
+fn dependencies<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Vec<Dependency>, D::Error> {
+    let Value::Array(values) = Value::deserialize(deserializer)? else {
+        return Ok(vec![]);
+    };
+    Ok(values.into_iter().filter_map(Dependency::read).collect())
+}
+
+fn lowercase_keys(fields: Map<String, Value>) -> Map<String, Value> {
+    fields
+        .into_iter()
+        .map(|(key, value)| (key.to_ascii_lowercase(), value))
+        .collect()
 }
 
 /// Skips anything unexpected: a mod still works if its update keys don't.
@@ -35,12 +101,14 @@ impl Manifest {
     /// order mark and property names in any case.
     pub fn parse(text: &str) -> Result<Self> {
         let raw: Map<String, Value> = json5::from_str(text.trim_start_matches('\u{feff}'))?;
-        let lowercase: Map<String, Value> = raw
-            .into_iter()
-            .map(|(key, value)| (key.to_ascii_lowercase(), value))
-            .collect();
+        let lowercase = lowercase_keys(raw);
         // Going back through json5 keeps a single error type for callers.
         Ok(json5::from_str(&Value::Object(lowercase).to_string())?)
+    }
+
+    /// The other mods this one uses, including the one it's a content pack for.
+    pub fn dependencies(&self) -> impl Iterator<Item = &Dependency> {
+        self.content_pack_for.iter().chain(&self.dependencies)
     }
 }
 
@@ -71,6 +139,24 @@ mod tests {
         );
         assert!(keys("null").is_empty());
         assert!(keys(r#""Nexus:1""#).is_empty());
+    }
+
+    #[test]
+    fn skips_dependencies_it_cannot_read() {
+        let text = r#"{
+            "Name": "A", "Version": "1",
+            "contentPackFor": {"uniqueid": " me.a ", "MINIMUMVERSION": "2.0"},
+            "Dependencies": [{"UniqueId": "me.b", "isRequired": false}, "me.c", {"UniqueID": ""}]
+        }"#;
+        let manifest = Manifest::parse(text).unwrap();
+        let found: Vec<_> = manifest
+            .dependencies()
+            .map(|d| (&*d.unique_id, d.minimum_version.as_deref(), d.is_required))
+            .collect();
+        assert_eq!(found, [("me.a", Some("2.0"), true), ("me.b", None, false)]);
+
+        let odd = r#"{"Name": "A", "Version": "1", "ContentPackFor": "x", "Dependencies": null}"#;
+        assert_eq!(Manifest::parse(odd).unwrap().dependencies().count(), 0);
     }
 
     #[test]

@@ -24,6 +24,11 @@ body {
     /* margin: 0;
     padding: 0; */
 }
+/* For text that's useful elsewhere, such as when asking for help. */
+.copyable {
+    -webkit-user-select: text;
+    user-select: text;
+}
 
 .material-symbols-outlined {
     font-family: "Material Symbols Outlined";
@@ -294,4 +299,13 @@ div[data-theme="stardew night"] {
 }
 [data-theme^="stardew"] .btn-primary:not(:disabled) {
     border-color: var(--rim);
+}
+
+.caution {
+    color: var(--color-warning);
+}
+/* It's too pale to read on the light themes. */
+[data-theme="light"] .caution,
+[data-theme="stardew"] .caution {
+    color: color-mix(in oklab, var(--color-warning) 50%, var(--color-base-content));
 }

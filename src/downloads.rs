@@ -240,6 +240,10 @@ pub(crate) async fn open_page(data: &DataDir, update: &Update) -> std::result::R
             page = exact;
         }
     }
+    open_in_browser(&page)
+}
+
+pub(crate) fn open_in_browser(page: &str) -> std::result::Result<(), String> {
     // For trying this without a browser.
     #[cfg(debug_assertions)]
     if let Ok(log) = std::env::var("SPROUT_PAGE_LOG") {
@@ -252,7 +256,7 @@ pub(crate) async fn open_page(data: &DataDir, update: &Update) -> std::result::R
             .and_then(|mut log| writeln!(log, "{page}"))
             .map_err(|e| e.to_string());
     }
-    webbrowser::open(&page).map_err(|e| format!("Couldn't open {page}: {e}"))
+    webbrowser::open(page).map_err(|e| format!("Couldn't open {page}: {e}"))
 }
 
 #[cfg(test)]

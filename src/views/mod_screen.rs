@@ -1,15 +1,15 @@
 use crate::{
     AppState,
     components::TitleHeader,
-    downloads::{self, Downloads, Event, Progress, open_page},
+    downloads::{self, Downloads, Event, Progress, open_in_browser, open_page},
     launch_config,
     views::DownloadWindow,
 };
 use dioxus::{desktop::window, document::eval, prelude::*};
 use rfd::AsyncFileDialog;
 use sprout_core::{
-    Error, GameDir, Import, Installer, LinkHandler, ModId, ModLibrary, Replacement, Result, Scan,
-    Update, Updates,
+    Error, GameDir, GameLog, Import, Installer, LinkHandler, ModId, ModLibrary, Reason,
+    Replacement, Result, Scan, Trouble, Unmet, Update, Updates, catalog,
     nexus::{self, ApiKey, Download},
     updates,
 };
@@ -18,8 +18,10 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
-    time::Duration,
+    time::{Duration, SystemTime},
 };
+
+const LOG_INTERVAL: Duration = Duration::from_secs(3);
 
 /// A zip with mods.
 #[derive(Clone)]
@@ -45,6 +47,14 @@ struct Question {
     replacements: Rc<[Replacement]>,
 }
 
+/// Mods to disable, although others need them.
+#[derive(Clone)]
+struct Disabling {
+    ids: Vec<ModId>,
+    /// With their names.
+    dependents: Vec<(ModId, String)>,
+}
+
 /// The mods on screen and what's happening to them.
 #[derive(Clone, Copy, PartialEq)]
 struct ModList {
@@ -58,6 +68,9 @@ struct ModList {
     progress: Signal<Progress>,
     /// Asked one at a time.
     questions: Signal<Vec<Question>>,
+    disabling: Signal<Option<Disabling>>,
+    /// From the last time the game ran, or is running now.
+    log: Signal<Option<GameLog>>,
 }
 
 impl ModList {
@@ -129,6 +142,25 @@ impl ModList {
         done
     }
 
+    /// Reads the game's log now and whenever it changes.
+    async fn watch_log(mut self, state: AppState) {
+        let (Some(path), Some(game)) = (GameLog::default_path(), state.game()) else {
+            return;
+        };
+        let mut seen = None;
+        loop {
+            let written = path.metadata().and_then(|file| file.modified()).ok();
+            if written != seen {
+                seen = written;
+                let (path, game) = (path.clone(), game.clone());
+                let read = tokio::task::spawn_blocking(move || GameLog::read(&path, &game));
+                // There may be no log yet, which isn't a problem.
+                self.log.set(read.await.ok().and_then(|log| log.ok()?));
+            }
+            tokio::time::sleep(LOG_INTERVAL).await;
+        }
+    }
+
     async fn check_for_updates(mut self, state: AppState) {
         self.checking.set(true);
         // Mods may have been updated by hand since the last scan.
@@ -169,6 +201,25 @@ impl ModList {
             .await;
         let moved = moved.into_iter().filter(|(_, old)| selected.contains(old));
         self.selected.write().extend(moved.map(|(new, _)| new));
+    }
+
+    /// Enabled mods that need any of these and aren't among them.
+    fn dependents(&self, ids: &[ModId]) -> Vec<(ModId, String)> {
+        let scan = self.scan.read();
+        let dependents = scan.dependents(ids).into_iter();
+        dependents
+            .map(|m| (m.id.clone(), m.manifest.name.clone()))
+            .collect()
+    }
+
+    /// Asks first if other mods need them.
+    async fn disable(mut self, state: AppState, ids: Vec<ModId>) {
+        let dependents = self.dependents(&ids);
+        if dependents.is_empty() {
+            self.set_enabled(state, ids, false).await;
+        } else {
+            self.disabling.set(Some(Disabling { ids, dependents }));
+        }
     }
 
     /// Installs mods and leaves only them selected. Asks before replacing any
@@ -273,6 +324,8 @@ pub fn ModScreen() -> Element {
         downloads: use_signal(|| None),
         progress: use_signal(Progress::default),
         questions: use_signal(Vec::new),
+        disabling: use_signal(|| None),
+        log: use_signal(|| None),
     };
     use_hook(|| list.rescan(state));
     use_future(move || async move {
@@ -284,6 +337,7 @@ pub fn ModScreen() -> Element {
             }
         }
     });
+    use_future(move || list.watch_log(state));
     use_future(move || async move {
         let Some(library) = state.library() else {
             return;
@@ -302,7 +356,9 @@ pub fn ModScreen() -> Element {
             class: "flex-1 min-h-0 flex flex-col gap-3 px-5 pt-1 pb-4",
             Toolbar { list }
             ModTable { list }
+            LastGame { list }
             Problems { list }
+            MissingNeeds { list }
             Unchecked { list }
         }
         div {
@@ -312,6 +368,7 @@ pub fn ModScreen() -> Element {
             PlayButton {}
         }
         ConfirmReplace { list }
+        ConfirmDisable { list }
     }
 }
 
@@ -427,7 +484,7 @@ fn Selection(list: ModList) -> Element {
             button {
                 class: "btn btn-sm h-9 btn-tint tint-error",
                 disabled: busy,
-                onclick: move |_| list.set_enabled(state, list.selected_ids(), false),
+                onclick: move |_| list.disable(state, list.selected_ids()),
                 "Disable"
             }
             {separator.clone()}
@@ -449,6 +506,11 @@ fn Selection(list: ModList) -> Element {
         if confirming_delete() {
             ConfirmDelete {
                 names: selected_names(list),
+                dependents: list
+                    .dependents(&list.selected_ids())
+                    .into_iter()
+                    .map(|(_, name)| name)
+                    .collect::<Vec<_>>(),
                 on_cancel: move |()| confirming_delete.set(false),
                 on_confirm: move |()| async move {
                     confirming_delete.set(false);
@@ -515,6 +577,7 @@ fn selected_names(list: ModList) -> Vec<String> {
 #[component]
 fn ConfirmDelete(
     names: Vec<String>,
+    dependents: Vec<String>,
     on_cancel: EventHandler<()>,
     on_confirm: Callback<(), ()>,
 ) -> Element {
@@ -531,6 +594,15 @@ fn ConfirmDelete(
                         li { "{name}" }
                     }
                 }
+                if !dependents.is_empty() {
+                    p { class: "caution", "Other mods that will stop working:" }
+                    ul {
+                        class: "mt-2 max-h-40 overflow-y-auto list-disc list-inside",
+                        for name in dependents {
+                            li { "{name}" }
+                        }
+                    }
+                }
                 div {
                     class: "modal-action",
                     button { class: "btn", onclick: move |_| on_cancel.call(()), "Cancel" }
@@ -538,6 +610,65 @@ fn ConfirmDelete(
                         class: "btn btn-error",
                         onclick: move |_| on_confirm.call(()),
                         "Move to Trash"
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Asks what to do with the mods that need the ones being disabled.
+#[component]
+fn ConfirmDisable(list: ModList) -> Element {
+    let state = use_context::<AppState>();
+    let mut disabling = list.disabling;
+    let Some(Disabling { ids, dependents }) = disabling.read().clone() else {
+        return rsx! {};
+    };
+    let all: Vec<_> = ids
+        .iter()
+        .chain(dependents.iter().map(|(id, _)| id))
+        .cloned()
+        .collect();
+    let title = match dependents.len() {
+        1 => "Another mod needs this".to_string(),
+        count => format!("{count} other mods need this"),
+    };
+    let disable_these = move |ids: Vec<ModId>| async move {
+        disabling.set(None);
+        list.set_enabled(state, ids, false).await;
+    };
+    rsx! {
+        div {
+            class: "modal modal-open",
+            role: "dialog",
+            div {
+                class: "modal-box",
+                p { class: "font-semibold text-lg", "{title}" }
+                ul {
+                    class: "my-4 max-h-60 overflow-y-auto list-disc list-inside",
+                    for (_, name) in dependents {
+                        li { "{name}" }
+                    }
+                }
+                p {
+                    class: "text-sm text-base-content/70",
+                    "Mods don't load without the ones they need. You can disable these too."
+                }
+                div {
+                    class: "modal-action",
+                    button { class: "btn", onclick: move |_| disabling.set(None), "Cancel" }
+                    button {
+                        class: "btn",
+                        disabled: state.is_busy(),
+                        onclick: move |_| disable_these(ids.clone()),
+                        "Disable Anyway"
+                    }
+                    button {
+                        class: "btn btn-primary",
+                        disabled: state.is_busy(),
+                        onclick: move |_| disable_these(all.clone()),
+                        "Disable All"
                     }
                 }
             }
@@ -640,7 +771,7 @@ fn SmapiVersion(list: ModList) -> Element {
                     }
                 }
             } else {
-                p { class: "text-warning", "SMAPI not found" }
+                p { class: "caution", "SMAPI not found" }
                 button {
                     class: "btn btn-sm h-9 btn-tint tint-primary",
                     title: "Mods need SMAPI to work",
@@ -787,7 +918,7 @@ fn Unchecked(list: ModList) -> Element {
     }
     rsx! {
         details {
-            class: "text-sm text-warning",
+            class: "text-sm caution",
             summary { "Mods that couldn't be checked for updates: {unchecked.len()}" }
             ul {
                 class: "max-h-32 overflow-y-auto break-words",
@@ -806,6 +937,7 @@ fn ModTable(list: ModList) -> Element {
     let scan = list.scan.read();
     let selected = list.selected.read();
     let updates = list.updates.read();
+    let log = list.log.read();
 
     let rows = scan.mods.iter().enumerate().map(|(i, m)| {
         let id = m.id.clone();
@@ -847,6 +979,12 @@ fn ModTable(list: ModList) -> Element {
                 td {
                     class: if m.is_enabled() { "text-base-content" } else { "text-base-content/70" },
                     "{m.manifest.name}"
+                    if let Some(trouble) = log.as_ref().and_then(|log| log.trouble(m, &scan)) {
+                        LastTime { trouble }
+                    }
+                    for unmet in scan.unmet(m) {
+                        Need { key: "{unmet.unique_id}", list, unmet }
+                    }
                 }
                 td {
                     class: "font-semibold text-base-content",
@@ -879,7 +1017,14 @@ fn ModTable(list: ModList) -> Element {
                             move |evt: MouseEvent| {
                                 // The row behind this selects the mod.
                                 evt.stop_propagation();
-                                list.set_enabled(state, vec![id.clone()], !enabled)
+                                let ids = vec![id.clone()];
+                                async move {
+                                    if enabled {
+                                        list.disable(state, ids).await;
+                                    } else {
+                                        list.set_enabled(state, ids, true).await;
+                                    }
+                                }
                             }
                         },
                     }
@@ -907,6 +1052,229 @@ fn ModTable(list: ModList) -> Element {
                     }
                 }
                 tbody { {rows} }
+            }
+        }
+    }
+}
+
+/// What a mod can't load without, and a way to fix it.
+#[component]
+fn Need(list: ModList, unmet: Unmet) -> Element {
+    let state = use_context::<AppState>();
+    let mut searching = use_signal(|| false);
+    let Unmet {
+        unique_id,
+        name,
+        reason,
+    } = unmet;
+
+    let find = {
+        let name = name.clone();
+        move |evt: MouseEvent| {
+            // The row behind this selects the mod.
+            evt.stop_propagation();
+            let (id, name) = (unique_id.clone(), name.clone());
+            async move {
+                searching.set(true);
+                if let Err(message) = open_mod_page(id, name).await {
+                    state.report([message]);
+                }
+                searching.set(false);
+            }
+        }
+    };
+    let text = describe(&name, &reason);
+    rsx! {
+        div {
+            class: "mt-1 flex flex-row items-center gap-2 text-sm caution",
+            span { "{text}" }
+            if let Reason::Disabled(id) = reason {
+                button {
+                    class: "btn btn-xs btn-tint tint-success",
+                    title: "Enable {name} and everything it needs",
+                    disabled: state.is_busy(),
+                    onclick: move |evt: MouseEvent| {
+                        evt.stop_propagation();
+                        let ids = list.scan.peek().with_requirements(&id);
+                        list.set_enabled(state, ids, true)
+                    },
+                    "Enable It"
+                }
+            } else {
+                button {
+                    class: "btn btn-xs btn-tint tint-primary",
+                    title: "Look up the page of {name} and open it in your browser",
+                    disabled: searching(),
+                    onclick: find,
+                    if searching() {
+                        span { class: "loading loading-spinner loading-xs" }
+                    }
+                    "Get It ↗"
+                }
+            }
+        }
+    }
+}
+
+fn describe(name: &str, reason: &Reason) -> String {
+    match reason {
+        Reason::NotInstalled => format!("Needs {name}, which isn't installed"),
+        Reason::Disabled(_) => format!("Needs {name}, which is disabled"),
+        Reason::TooOld { installed, minimum } => {
+            format!("Needs {name} {minimum} or newer, and you have {installed}")
+        }
+    }
+}
+
+/// Finds a mod in SMAPI's list of known mods and opens its page.
+async fn open_mod_page(id: String, name: String) -> std::result::Result<(), String> {
+    let text = catalog::download().await.map_err(|e| e.to_string())?;
+    let page = tokio::task::spawn_blocking(move || {
+        let listings = catalog::parse(&text)?;
+        let listing = listings.iter().find(|listing| listing.has_id(&id));
+        Ok::<_, Error>(listing.and_then(|listing| listing.page()))
+    });
+    let page = page.await.map_err(|e| e.to_string())?;
+    let page = page.map_err(|e| e.to_string())?.ok_or_else(|| {
+        format!(
+            "Couldn't find a page for {name}. The page of the mod that needs it may have a link"
+        )
+    })?;
+    open_in_browser(&page.url)
+}
+
+/// What happened to a mod in the last game, on one line until it's opened.
+#[component]
+fn LastTime(trouble: Trouble) -> Element {
+    let (class, title, preview, details) = match trouble {
+        Trouble::NotLoaded(reason) => {
+            let title = "Didn't load last time".to_string();
+            ("caution", title, Some(reason.clone()), reason)
+        }
+        // The mod may well work, and few people can tell from the message.
+        Trouble::Errors { count, first } => {
+            let title = match count {
+                1 => "1 error last time".to_string(),
+                _ => format!("{count} errors last time"),
+            };
+            ("text-base-content/60", title, None, first)
+        }
+    };
+    rsx! {
+        details {
+            class: "group mt-1 max-w-[55vw] text-sm {class}",
+            // The row behind this selects the mod.
+            onclick: |evt| evt.stop_propagation(),
+            summary {
+                class: "cursor-pointer truncate",
+                "{title}"
+                if let Some(preview) = preview {
+                    span { class: "group-open:hidden", ": {preview}" }
+                }
+            }
+            p { class: "copyable break-words first-letter:uppercase", "{details}" }
+        }
+    }
+}
+
+/// What went wrong the last time the game ran. The rows have the details.
+#[component]
+fn LastGame(list: ModList) -> Element {
+    let state = use_context::<AppState>();
+    let log = list.log.read();
+    let Some(log) = log.as_ref() else {
+        return rsx! {};
+    };
+    let scan = list.scan.read();
+    let (mut not_loaded, mut with_errors) = (0, 0);
+    for m in &scan.mods {
+        match log.trouble(m, &scan) {
+            Some(Trouble::NotLoaded(_)) => not_loaded += 1,
+            Some(Trouble::Errors { .. }) => with_errors += 1,
+            None => {}
+        }
+    }
+    let count = |count: usize, what: &str| match count {
+        0 => None,
+        1 => Some(format!("1 mod {what}")),
+        _ => Some(format!("{count} mods {what}")),
+    };
+    let parts = [
+        log.has_crashed.then(|| "the game crashed".to_string()),
+        count(not_loaded, "didn't load"),
+        count(with_errors, "had errors"),
+    ];
+    let parts: Vec<_> = parts.into_iter().flatten().collect();
+    if parts.is_empty() {
+        return rsx! {};
+    }
+    let when = ago(log.written);
+    let path = log.path.clone();
+    rsx! {
+        div {
+            class: "flex flex-row items-center gap-2 text-sm caution",
+            p { role: "status", "Last game, {when}: {parts.join(\", \")}" }
+            button {
+                class: "btn btn-xs btn-tint tint-primary",
+                title: "To ask for help, share this file on smapi.io/log",
+                onclick: move |_| {
+                    if let Err(e) = open_file(&path) {
+                        state.report([format!("Couldn't open {}: {e}", path.display())]);
+                    }
+                },
+                "Open Log"
+            }
+        }
+    }
+}
+
+fn ago(time: SystemTime) -> String {
+    let minutes = time.elapsed().unwrap_or_default().as_secs() / 60;
+    let (count, unit) = match minutes {
+        0 => return "just now".to_string(),
+        1..60 => (minutes, "minute"),
+        60..1440 => (minutes / 60, "hour"),
+        _ => (minutes / 1440, "day"),
+    };
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} {unit}{plural} ago")
+}
+
+/// Opens a file in the app that the user has for it.
+fn open_file(path: &Path) -> std::io::Result<()> {
+    let program = match std::env::consts::OS {
+        "macos" => "open",
+        "windows" => "explorer",
+        _ => "xdg-open",
+    };
+    let mut child = std::process::Command::new(program).arg(path).spawn()?;
+    // Finished processes linger on Unix until something waits for them.
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+/// Sums up what's on the rows, since those may be out of sight.
+#[component]
+fn MissingNeeds(list: ModList) -> Element {
+    let scan = list.scan.read();
+    let affected = scan.mods.iter().filter_map(|m| {
+        let needs = scan.unmet(m);
+        let needs: Vec<_> = needs.iter().map(|u| u.name.as_str()).collect();
+        (!needs.is_empty()).then(|| format!("{}: needs {}", m.manifest.name, needs.join(", ")))
+    });
+    let affected: Vec<_> = affected.collect();
+    if affected.is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        details {
+            class: "text-sm caution",
+            summary { "Mods that won't load without other mods: {affected.len()}" }
+            ul {
+                class: "max-h-32 overflow-y-auto break-words",
+                for line in affected {
+                    li { "{line}" }
+                }
             }
         }
     }
@@ -950,7 +1318,7 @@ fn Problems(list: ModList) -> Element {
     }
     rsx! {
         details {
-            class: "text-sm text-warning",
+            class: "text-sm caution",
             summary { "Mods that couldn't be read: {scan.problems.len()}" }
             ul {
                 class: "max-h-32 overflow-y-auto break-words",
@@ -959,5 +1327,19 @@ fn Problems(list: ModList) -> Element {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rounds_down_how_long_ago_it_was() {
+        let ago = |seconds| ago(SystemTime::now() - Duration::from_secs(seconds));
+        assert_eq!(ago(59), "just now");
+        assert_eq!(ago(60), "1 minute ago");
+        assert_eq!(ago(3 * 3600 - 1), "2 hours ago");
+        assert_eq!(ago(49 * 3600), "2 days ago");
     }
 }
