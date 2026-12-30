@@ -4,7 +4,7 @@
 //! with a much smaller `SaveGameInfo` that its own menu reads.
 
 use crate::{
-    DataDir, Error, Result,
+    DataDir, Error, Farm, Result,
     archive::add_dir,
     error::IoContext,
     fs_util::{move_to_trash, staging_dir},
@@ -226,6 +226,13 @@ impl Saves {
             (!save.exists, Reverse(saved))
         });
         Ok(saves)
+    }
+
+    /// Reads the whole save, which can be many megabytes.
+    pub fn farm(&self, save: &str) -> Result<Farm> {
+        let path = self.folder.join(save).join(save);
+        let xml = fs::read_to_string(&path).context("read", path)?;
+        Farm::parse(&xml).ok_or(Error::SaveUnreadable)
     }
 
     fn backups_of(&self, save: &str) -> Result<Vec<Backup>> {

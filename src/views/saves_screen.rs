@@ -1,28 +1,28 @@
 use crate::{
     AppState,
     util::{ago, counted, open_file},
-    views::mod_screen::Icon,
+    views::{farm_view::FarmView, mod_screen::Icon},
 };
 use dioxus::{document::eval, prelude::*};
 use sprout_core::{Backup, Details, Result, Save, Saves};
 
 /// What the user is being asked.
 #[derive(Clone, PartialEq)]
-enum Asking {
+pub enum Asking {
     Restore(Save, Backup),
     Delete(Save, Backup),
 }
 
 /// The farms on screen and what's happening to them.
 #[derive(Clone, Copy, PartialEq)]
-struct Farms {
+pub struct Farms {
     /// `None` until they've been read.
-    saves: Signal<Option<Vec<Save>>>,
+    pub saves: Signal<Option<Vec<Save>>>,
     asking: Signal<Option<Asking>>,
 }
 
 impl Farms {
-    fn open(state: AppState) -> Option<Saves> {
+    pub fn open(state: AppState) -> Option<Saves> {
         Saves::open_default(&state.data())
             .map_err(|e| state.report([e.to_string()]))
             .ok()
@@ -58,7 +58,7 @@ impl Farms {
         });
     }
 
-    fn back_up(self, state: AppState, ids: Vec<String>) {
+    pub fn back_up(self, state: AppState, ids: Vec<String>) {
         self.run(state, move |saves| {
             ids.iter().map(|id| saves.back_up(id)).collect()
         });
@@ -81,6 +81,8 @@ pub fn SavesScreen() -> Element {
         saves: use_signal(|| None),
         asking: use_signal(|| None),
     };
+    // The farm that the user is looking at.
+    let mut open = use_signal(|| None::<String>);
     use_future(move || async move {
         farms.refresh(state).await;
         let mut focus = eval(WINDOW_FOCUS);
@@ -95,6 +97,15 @@ pub fn SavesScreen() -> Element {
             div { class: "flex-1" }
         };
     };
+    let shown = saves
+        .iter()
+        .find(|save| open.read().as_ref() == Some(&save.id));
+    if let Some(save) = shown {
+        return rsx! {
+            FarmView { key: "{save.id}", farms, save: save.clone(), on_close: move |()| open.set(None) }
+            Question { farms }
+        };
+    }
     let busy = state.is_busy();
     let existing = saves.iter().filter(|save| save.exists);
     let existing: Vec<String> = existing.map(|save| save.id.clone()).collect();
@@ -135,14 +146,14 @@ pub fn SavesScreen() -> Element {
                 }
             }
             for (i, save) in saves.iter().enumerate() {
-                Farm { key: "{save.id}", farms, save: save.clone(), is_odd: i % 2 == 1 }
+                Farm { key: "{save.id}", farms, save: save.clone(), is_odd: i % 2 == 1, on_open: move |id| open.set(Some(id)) }
             }
         }
         Question { farms }
     }
 }
 
-fn name(save: &Save) -> String {
+pub fn name(save: &Save) -> String {
     match &save.details {
         Some(details) => format!("{} Farm", details.farm),
         None => save.id.clone(),
@@ -153,7 +164,7 @@ fn date(details: Option<&Details>) -> String {
     details.map_or("Unknown date".to_string(), |details| details.date.clone())
 }
 
-fn summary(details: &Details) -> String {
+pub fn summary(details: &Details) -> String {
     let hours = details.played.as_secs() / 3600;
     let played = match hours {
         0 => "under an hour played".to_string(),
@@ -166,7 +177,7 @@ fn summary(details: &Details) -> String {
     )
 }
 
-fn with_commas(number: u64) -> String {
+pub fn with_commas(number: u64) -> String {
     let digits = number.to_string();
     let mut result = String::new();
     for (i, digit) in digits.chars().enumerate() {
@@ -185,7 +196,7 @@ fn played(save: &Save) -> Option<String> {
 }
 
 #[component]
-fn Farm(farms: Farms, save: Save, is_odd: bool) -> Element {
+fn Farm(farms: Farms, save: Save, is_odd: bool, on_open: EventHandler<String>) -> Element {
     let state = use_context::<AppState>();
     let busy = state.is_busy();
     let count = save.backups.len() as u64;
@@ -197,9 +208,18 @@ fn Farm(farms: Farms, save: Save, is_odd: bool) -> Element {
             class: if is_odd { "bg-base-200" },
             div {
                 class: "flex flex-row items-center gap-4",
-                div {
-                    class: "flex-1 min-w-0",
-                    h2 { class: "text-lg font-medium text-base-content truncate", "{name(&save)}" }
+                button {
+                    class: "group flex-1 min-w-0 text-left cursor-pointer",
+                    title: "Show more about this farm",
+                    onclick: {
+                        let id = save.id.clone();
+                        move |_| on_open.call(id.clone())
+                    },
+                    h2 {
+                        class: "flex flex-row items-center gap-1 text-lg font-medium text-base-content group-hover:text-primary",
+                        span { class: "truncate", "{name(&save)}" }
+                        Icon { name: "chevron_right" }
+                    }
                     p {
                         class: "text-sm text-base-content/60 truncate",
                         if let Some(details) = &save.details {
@@ -257,7 +277,7 @@ fn Farm(farms: Farms, save: Save, is_odd: bool) -> Element {
 }
 
 #[component]
-fn BackupRow(farms: Farms, save: Save, backup: Backup) -> Element {
+pub fn BackupRow(farms: Farms, save: Save, backup: Backup) -> Element {
     let state = use_context::<AppState>();
     let mut asking = farms.asking;
     let busy = state.is_busy();

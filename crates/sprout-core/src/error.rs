@@ -66,6 +66,8 @@ pub enum Error {
     ProfileName(String),
     #[error("There's no profile named \"{0}\" anymore")]
     ProfileMissing(String),
+    #[error("Sprout can't read that save")]
+    SaveUnreadable,
     #[error("The game changed that save while it was being backed up. Try again")]
     SaveChanging,
     #[error("That backup is incomplete, so nothing was changed")]

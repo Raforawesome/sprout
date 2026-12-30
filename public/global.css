@@ -93,6 +93,75 @@ body {
     outline: none;
 }
 
+.section-tabs {
+    display: flex;
+    gap: 1.25rem;
+    padding-inline: 0.25rem;
+    font-size: 0.875rem;
+    color: var(--color-base-content);
+}
+.section-tabs button {
+    padding-bottom: 0.25rem;
+    border-bottom: 2px solid transparent;
+    opacity: 0.55;
+    cursor: pointer;
+}
+.section-tabs button:is(:hover, :focus-visible) {
+    opacity: 1;
+}
+.section-tabs button[aria-selected="true"] {
+    border-color: var(--color-primary);
+    font-weight: 500;
+    opacity: 1;
+}
+.section-tabs button:disabled {
+    opacity: 0.25;
+    cursor: default;
+}
+
+.pips {
+    display: flex;
+    gap: 2px;
+}
+.pips span {
+    width: 10px;
+    height: 10px;
+    background-color: color-mix(in oklab, var(--color-base-content) 15%, transparent);
+}
+.pips .filled {
+    background-color: var(--color-primary);
+}
+
+.hearts {
+    color: var(--color-error);
+    font-size: 0.75rem;
+    letter-spacing: 1px;
+    white-space: nowrap;
+}
+
+/* Drawn in tiles of the game, so sizes in here are too. */
+.chest-map {
+    background-color: var(--color-base-200);
+}
+.chest-map .building {
+    fill: color-mix(in oklab, var(--color-base-content) 10%, transparent);
+    stroke: color-mix(in oklab, var(--color-base-content) 30%, transparent);
+    stroke-width: 0.08px;
+}
+.chest-map text {
+    fill: var(--color-base-content);
+    font-size: 0.9px;
+    text-anchor: middle;
+    dominant-baseline: middle;
+    opacity: 0.6;
+}
+.chest-map .chest {
+    fill: color-mix(in oklab, var(--color-base-content) 35%, transparent);
+}
+.chest-map .lit {
+    fill: var(--color-primary);
+}
+
 /* An on/off switch drawn like the tinted buttons. */
 .switch {
     --tint: var(--color-error);
