@@ -15,6 +15,8 @@ pub enum Error {
     GameNotFound(PathBuf),
     #[error("{} has no Mods folder. Is SMAPI installed?", .0.display())]
     ModsFolderMissing(PathBuf),
+    #[error("SMAPI isn't installed, so mods wouldn't load. Get it from https://smapi.io")]
+    SmapiMissing,
     #[error("Couldn't find your user data folder")]
     NoDataDir,
     #[error("{} already exists, so nothing was changed", .0.display())]
@@ -39,6 +41,8 @@ pub enum Error {
     },
     #[error("Couldn't download the mod list: {0}")]
     Network(#[from] reqwest::Error),
+    #[error("Couldn't check for updates: {0}")]
+    Updates(reqwest::Error),
     #[error("Couldn't understand the mod list: {0}")]
     Catalog(json5::Error),
 }

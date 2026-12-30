@@ -87,7 +87,8 @@ fn disabling_and_enabling_round_trips_a_grouped_mod() {
     add_mod(&f.mods(), "Group/inner", "Inner");
     let before = f.find("Inner");
 
-    f.library.set_enabled(&before.id, false).unwrap();
+    let id = f.library.set_enabled(&before.id, false).unwrap();
+    assert_eq!(id, f.find("Inner").id);
     assert!(!f.mods().join("Group").exists());
     assert!(f.disabled().join("Group/inner/manifest.json").exists());
 

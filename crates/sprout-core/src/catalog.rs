@@ -118,7 +118,7 @@ fn without_links(text: &str) -> String {
 }
 
 /// The list is downloaded, so its links could be anything, such as local files.
-fn web_url(url: Option<&str>) -> Option<String> {
+pub(crate) fn web_url(url: Option<&str>) -> Option<String> {
     url.filter(|url| url.starts_with("https://") || url.starts_with("http://"))
         .map(str::to_string)
 }

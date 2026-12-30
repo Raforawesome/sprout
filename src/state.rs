@@ -2,7 +2,7 @@ use dioxus::prelude::*;
 use sprout_core::{DataDir, GameDir, ModLibrary, Result, Settings};
 use std::path::Path;
 
-pub const THEMES: [&str; 12] = [
+pub const THEMES: [&str; 14] = [
     "light",
     "dark",
     "forest",
@@ -15,6 +15,8 @@ pub const THEMES: [&str; 12] = [
     "sunset",
     "business",
     "black",
+    "stardew",
+    "stardew night",
 ];
 
 /// State shared by every screen of a window.
@@ -22,7 +24,9 @@ pub const THEMES: [&str; 12] = [
 pub struct AppState {
     data: Signal<DataDir>,
     settings: Signal<Settings>,
+    game: Signal<Option<GameDir>>,
     library: Signal<Option<ModLibrary>>,
+    busy: Signal<bool>,
     messages: Signal<Vec<String>>,
 }
 
@@ -37,7 +41,9 @@ impl AppState {
         Ok(Self {
             data: Signal::new(data),
             settings: Signal::new(settings),
+            game: Signal::new(None),
             library: Signal::new(None),
+            busy: Signal::new(false),
             messages: Signal::new(messages),
         })
     }
@@ -59,11 +65,26 @@ impl AppState {
         self.library.cloned()
     }
 
+    /// The game that the library belongs to.
+    pub fn game(&self) -> Option<GameDir> {
+        self.game.cloned()
+    }
+
+    /// Whether mod files are being changed.
+    pub fn is_busy(&self) -> bool {
+        (self.busy)()
+    }
+
+    pub fn set_busy(mut self, busy: bool) {
+        self.busy.set(busy);
+    }
+
     pub fn open_game(mut self, folder: &Path) -> Result<()> {
         let game = GameDir::locate(folder)?;
         let library = ModLibrary::open(&game, &self.data.peek())?;
         self.library.set(Some(library));
         self.update_settings(|s| s.game_path = Some(game.path().to_path_buf()));
+        self.game.set(Some(game));
         Ok(())
     }
 
