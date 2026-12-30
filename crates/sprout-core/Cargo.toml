@@ -2,6 +2,8 @@
 name = "sprout-core"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
 description = "Mod management for Stardew Valley, independent of any UI."
 
 [dependencies]

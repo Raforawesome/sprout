@@ -17,6 +17,9 @@ $key = "HKCU:\Software\Classes\nxm"
 
 Start-Process $Installer -ArgumentList "/S" -Wait
 Wait-Until "installs" { Test-Path $exe }
+Wait-Until "includes the licenses" {
+    @(Get-ChildItem $folder -Recurse -Include LICENSE, THIRD_PARTY_LICENSES.txt).Count -eq 2
+}
 
 $env:RUST_BACKTRACE = "1"
 $first = Start-Process $exe -PassThru -RedirectStandardError errors.txt -RedirectStandardOutput output.txt
