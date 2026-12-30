@@ -62,6 +62,10 @@ pub enum Error {
         path: PathBuf,
         source: serde_json::Error,
     },
+    #[error("There's already a profile named \"{0}\". Pick another name")]
+    ProfileName(String),
+    #[error("There's no profile named \"{0}\" anymore")]
+    ProfileMissing(String),
     #[error("Couldn't download the mod list: {0}")]
     Network(#[from] reqwest::Error),
     #[error("Couldn't check for updates: {0}")]

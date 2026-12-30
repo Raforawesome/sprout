@@ -10,6 +10,7 @@
 ## Features
 
 - **Turn mods on and off** with a switch, or select several to change at once.
+- **Profiles** are named sets of enabled mods, such as one for multiplayer, that you can switch between.
 - **Play** starts the game with SMAPI.
 - **Install and update SMAPI** without leaving the app.
 - **Check for updates** to your mods, with links to the new versions.

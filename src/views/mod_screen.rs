@@ -3,7 +3,7 @@ use crate::{
     components::TitleHeader,
     downloads::{self, Downloads, Event, Progress, open_in_browser, open_page},
     launch_config,
-    views::DownloadWindow,
+    views::{DownloadWindow, profile_menu::ProfileMenu},
 };
 use dioxus::{desktop::window, document::eval, prelude::*};
 use rfd::AsyncFileDialog;
@@ -286,12 +286,12 @@ impl ModList {
 }
 
 /// Tells which selection shortcut was pressed: Cmd+A or Ctrl+A for "all", and
-/// Escape for "none". Text fields and dialogs keep these keys to themselves.
+/// Escape for "none". Text fields, menus and dialogs keep these keys to themselves.
 const SELECTION_KEYS: &str = r#"
     document.removeEventListener("keydown", window.selectionKeys);
     window.selectionKeys = event => {
         const inField = event.target.closest("input, textarea");
-        if (inField || document.querySelector("dialog[open], .modal-open")) return;
+        if (inField || document.querySelector("dialog[open], .modal-open, [role=menu]")) return;
         const command = event.metaKey || event.ctrlKey;
         if (command && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "a") {
             event.preventDefault();
@@ -394,6 +394,7 @@ fn Toolbar(list: ModList) -> Element {
     rsx! {
         div {
             class: "flex flex-row items-center gap-2",
+            ProfileMenu { on_switch: move |()| list.rescan(state) }
             button {
                 class: "btn btn-sm h-9 btn-quiet",
                 onclick: |_| {
