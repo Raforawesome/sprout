@@ -48,6 +48,10 @@ impl DataDir {
         self.0.join("profiles.json")
     }
 
+    pub(crate) fn backups_dir(&self) -> PathBuf {
+        self.0.join("backups")
+    }
+
     fn settings_file(&self) -> PathBuf {
         self.0.join("settings.json")
     }

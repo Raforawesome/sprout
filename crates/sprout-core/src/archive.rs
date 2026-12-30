@@ -333,7 +333,7 @@ fn wrap_single_mod(contents: &Path, zip_path: &Path) -> Result<()> {
     fs::rename(&unwrapped, contents.join(name)).context("move", unwrapped)
 }
 
-fn add_dir<W: Write + io::Seek>(
+pub(crate) fn add_dir<W: Write + io::Seek>(
     writer: &mut ZipWriter<W>,
     dir: &Path,
     name: &Path,

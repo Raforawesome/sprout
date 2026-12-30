@@ -3,6 +3,7 @@ mod import;
 mod index;
 mod mod_screen;
 mod profile_menu;
+mod saves_screen;
 
 pub use download_mods::DownloadWindow;
 pub use import::ImportScreen;

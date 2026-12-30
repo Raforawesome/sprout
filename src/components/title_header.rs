@@ -5,8 +5,9 @@ use dioxus::{
     prelude::*,
 };
 
+/// Shows the name of the screen, or something to switch screens with.
 #[component]
-pub fn TitleHeader(sub_title: String) -> Element {
+pub fn TitleHeader(sub_title: Option<String>, children: Element) -> Element {
     let state = use_context::<AppState>();
     let settings = state.settings();
 
@@ -54,7 +55,10 @@ pub fn TitleHeader(sub_title: String) -> Element {
 
             h1 { class: "text-5xl font-semibold text-base-content", "Sprout" }
             h1 { class: "text-5xl font-normal text-base-content", "|" }
-            h1 { class: "text-5xl font-light text-base-content", "{sub_title}" }
+            if let Some(sub_title) = sub_title {
+                h1 { class: "text-5xl font-light text-base-content", "{sub_title}" }
+            }
+            {children}
 
             button {
                 class: "btn btn-ghost btn-circle absolute",

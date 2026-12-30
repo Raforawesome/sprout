@@ -66,6 +66,10 @@ pub enum Error {
     ProfileName(String),
     #[error("There's no profile named \"{0}\" anymore")]
     ProfileMissing(String),
+    #[error("The game changed that save while it was being backed up. Try again")]
+    SaveChanging,
+    #[error("That backup is incomplete, so nothing was changed")]
+    BackupIncomplete,
     #[error("Couldn't download the mod list: {0}")]
     Network(#[from] reqwest::Error),
     #[error("Couldn't check for updates: {0}")]
