@@ -13,10 +13,25 @@ pub enum Error {
     },
     #[error("Couldn't find Stardew Valley in {}", .0.display())]
     GameNotFound(PathBuf),
-    #[error("{} has no Mods folder. Is SMAPI installed?", .0.display())]
-    ModsFolderMissing(PathBuf),
-    #[error("SMAPI isn't installed, so mods wouldn't load. Get it from https://smapi.io")]
+    #[error("SMAPI isn't installed, so mods wouldn't load. Press Install SMAPI first")]
     SmapiMissing,
+    #[error("Couldn't download SMAPI: {0}")]
+    SmapiDownload(reqwest::Error),
+    #[error("Couldn't find a SMAPI installer that Sprout can use. Get it from https://smapi.io")]
+    SmapiRelease,
+    #[error("The SMAPI download didn't match its checksum, so it wasn't installed. Try again")]
+    SmapiChecksum,
+    #[error("SMAPI {0} is already the newest version")]
+    SmapiUpToDate(String),
+    #[error(
+        "SMAPI wasn't installed completely: {0}. Try again, or use the \
+         installer from https://smapi.io"
+    )]
+    SmapiInstall(String),
+    #[error("Close Stardew Valley first, then try again")]
+    GameRunning,
+    #[error("The game folder has no \"{0}\". Update or repair the game, then try again")]
+    GameIncomplete(&'static str),
     #[error("Couldn't find your user data folder")]
     NoDataDir,
     #[error("{} already exists, so nothing was changed", .0.display())]

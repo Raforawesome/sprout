@@ -8,17 +8,21 @@ pub mod catalog;
 mod error;
 mod fs_util;
 mod game;
+mod installer;
 mod launch;
 mod library;
 mod manifest;
 pub mod nexus;
 mod settings;
 mod smapi;
+#[cfg(test)]
+mod test_server;
 pub mod updates;
 mod version;
 
 pub use error::{Error, Result};
 pub use game::GameDir;
+pub use installer::Installer;
 pub use library::{Location, Mod, ModId, ModLibrary, Problem, Scan};
 pub use manifest::Manifest;
 pub use settings::{DataDir, Settings};

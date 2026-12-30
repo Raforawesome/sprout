@@ -25,14 +25,15 @@
 
 ## Getting started
 
-1. Install [SMAPI](https://smapi.io). Sprout doesn't install it for you.
-2. Open Sprout and choose your Stardew Valley folder. You can change it later in the settings.
+1. Open Sprout and choose your Stardew Valley folder. You can change it later in the settings.
+2. If you don't have [SMAPI](https://smapi.io) yet, press **Install SMAPI** next to the Play button. Mods need it.
 
 Good to know:
 
 - Disabled mods are moved out of the game's `Mods` folder and into Sprout's own, so SMAPI doesn't load them. Deleted mods go to the system trash.
 - Close the game before changing mods. SMAPI only loads them when the game starts.
 - Steam copies start through Steam on macOS and Linux. On Windows, Sprout starts SMAPI directly, because Steam would start the game without it.
+- Sprout installs and updates SMAPI by downloading its official installer from GitHub, checking it and running it on your game folder. This only happens when you click the button.
 - Installing from Nexus Mods needs your personal API key, which you add in the settings. Sprout keeps it in a file that only your user account can read, and only sends it to Nexus Mods.
 - Checking for updates sends the IDs, versions and update sources of your mods, your SMAPI version and your operating system to [smapi.io](https://smapi.io). This only happens when you click the button.
 
@@ -46,6 +47,7 @@ Good to know:
 cargo run                                                 # start the app
 cargo test --workspace                                    # run the tests
 cargo test -p sprout-core -- --ignored real_service       # try the real update service
+cargo test -p sprout-core -- --ignored real_installer     # install the real SMAPI in a fake game
 dx bundle --desktop --release --package-types macos       # build the app bundle
 ```
 

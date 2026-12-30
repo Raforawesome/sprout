@@ -2,7 +2,7 @@ use crate::{AppState, components::TitleHeader, launch_config, links, views::Down
 use dioxus::{desktop::window, prelude::*};
 use rfd::AsyncFileDialog;
 use sprout_core::{
-    Error, ModId, ModLibrary, Result, Scan, Update, Updates,
+    Error, GameDir, Installer, ModId, ModLibrary, Result, Scan, Update, Updates,
     nexus::{ApiKey, Download, DownloadLink, Nexus},
     updates,
 };
@@ -16,6 +16,7 @@ struct ModList {
     /// `None` until the user checks for updates.
     updates: Signal<Option<Updates>>,
     checking: Signal<bool>,
+    installing_smapi: Signal<bool>,
 }
 
 impl ModList {
@@ -59,7 +60,7 @@ impl ModList {
             return vec![];
         };
         let mut done = vec![];
-        state.set_busy(true);
+        state.begin_work();
         match tokio::task::spawn_blocking(move || work(&library)).await {
             Ok(results) => {
                 let mut errors = vec![];
@@ -74,7 +75,7 @@ impl ModList {
             Err(e) => state.report([e.to_string()]),
         }
         self.rescan(state);
-        state.set_busy(false);
+        state.end_work();
         done
     }
 
@@ -88,6 +89,22 @@ impl ModList {
             Err(e) => state.report([e.to_string()]),
         }
         self.checking.set(false);
+    }
+
+    /// Installs the newest version, or replaces an older one with it.
+    async fn install_smapi(mut self, state: AppState) {
+        let (Some(game), Some(library)) = (state.game(), state.library()) else {
+            return;
+        };
+        self.installing_smapi.set(true);
+        // Also during the download, so that the game isn't started meanwhile.
+        state.begin_work();
+        if let Err(e) = install_smapi(game, library).await {
+            state.report([e.to_string()]);
+        }
+        self.rescan(state);
+        state.end_work();
+        self.installing_smapi.set(false);
     }
 
     /// Selected mods stay selected.
@@ -136,6 +153,14 @@ async fn download(state: AppState, link: &str) -> Result<Download> {
     Nexus::new(key)?.download(&link).await
 }
 
+async fn install_smapi(game: GameDir, library: ModLibrary) -> Result<()> {
+    let installer = Installer::download(&game).await?;
+    let work = move || installer.run(&game, &library);
+    tokio::task::spawn_blocking(work)
+        .await
+        .unwrap_or_else(|e| Err(Error::SmapiInstall(e.to_string())))
+}
+
 #[component]
 pub fn ModScreen() -> Element {
     let state = use_context::<AppState>();
@@ -144,6 +169,7 @@ pub fn ModScreen() -> Element {
         selected: use_signal(HashSet::new),
         updates: use_signal(|| None),
         checking: use_signal(|| false),
+        installing_smapi: use_signal(|| false),
     };
     use_hook(|| list.rescan(state));
     use_future(move || async move {
@@ -398,6 +424,17 @@ fn ConfirmDelete(
 
 #[component]
 fn SmapiVersion(list: ModList) -> Element {
+    let state = use_context::<AppState>();
+    if (list.installing_smapi)() {
+        return rsx! {
+            div {
+                class: "flex flex-row items-center gap-2 text-sm text-base-content/60 whitespace-nowrap",
+                role: "status",
+                span { class: "loading loading-spinner loading-sm" }
+                "Installing SMAPI"
+            }
+        };
+    }
     let scan = list.scan.read();
     let updates = list.updates.read();
     let update = scan.smapi.as_ref().and_then(|smapi| {
@@ -408,17 +445,33 @@ fn SmapiVersion(list: ModList) -> Element {
     });
     rsx! {
         div {
-            class: "flex flex-col items-end gap-0.5 text-sm text-base-content/60 whitespace-nowrap",
+            class: "flex flex-row items-center gap-3 text-sm text-base-content/60 whitespace-nowrap",
             if let Some(smapi) = &scan.smapi {
                 p {
                     "SMAPI "
                     span { class: "font-semibold text-base-content", "{smapi.version}" }
                 }
-                if let Some(update) = update {
+                // The installer only gets finished versions.
+                if let Some(update) = update.filter(|update| update.version.contains('-')) {
                     UpdateLink { update: update.clone() }
+                } else if let Some(update) = update {
+                    button {
+                        class: "btn btn-sm h-9 btn-tint tint-primary",
+                        title: "Replace SMAPI {smapi.version} with {update.version}",
+                        disabled: state.is_busy(),
+                        onclick: move |_| list.install_smapi(state),
+                        "Update SMAPI"
+                    }
                 }
             } else {
                 p { class: "text-warning", "SMAPI not found" }
+                button {
+                    class: "btn btn-sm h-9 btn-tint tint-primary",
+                    title: "Mods need SMAPI to work",
+                    disabled: state.is_busy(),
+                    onclick: move |_| list.install_smapi(state),
+                    "Install SMAPI"
+                }
             }
         }
     }

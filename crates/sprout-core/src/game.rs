@@ -9,7 +9,8 @@ const MARKERS: [&str; 4] = [
     "StardewModdingAPI",
 ];
 
-/// A Stardew Valley install that has a `Mods` folder.
+/// A Stardew Valley install. It has no `Mods` folder until SMAPI is installed
+/// or a [`crate::ModLibrary`] is opened.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameDir(PathBuf);
 
@@ -28,14 +29,11 @@ impl GameDir {
             candidates.extend(picked.parent().map(Path::to_path_buf));
         }
 
-        let root = candidates
+        candidates
             .into_iter()
             .find(|dir| MARKERS.iter().any(|marker| dir.join(marker).is_file()))
-            .ok_or_else(|| Error::GameNotFound(picked.to_path_buf()))?;
-        if !root.join("Mods").is_dir() {
-            return Err(Error::ModsFolderMissing(root));
-        }
-        Ok(Self(root))
+            .map(Self)
+            .ok_or_else(|| Error::GameNotFound(picked.to_path_buf()))
     }
 
     pub fn path(&self) -> &Path {
@@ -74,7 +72,7 @@ mod tests {
     }
 
     #[test]
-    fn explains_what_is_missing() {
+    fn needs_a_game_but_not_smapi() {
         let tmp = tempfile::tempdir().unwrap();
         fs::create_dir(tmp.path().join("Mods")).unwrap();
         assert!(matches!(
@@ -84,9 +82,6 @@ mod tests {
 
         fs::remove_dir(tmp.path().join("Mods")).unwrap();
         fs::write(tmp.path().join("StardewValley"), "").unwrap();
-        assert!(matches!(
-            GameDir::locate(tmp.path()),
-            Err(Error::ModsFolderMissing(_))
-        ));
+        assert!(GameDir::locate(tmp.path()).is_ok());
     }
 }
