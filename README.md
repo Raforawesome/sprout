@@ -1,7 +1,7 @@
 # Sprout
 
 <p align="center">
-  <img src="./.github/docs/sprout_home.png" alt="Sprout's mod list, with a switch for each mod and a Play button"><br>
+  <img src="./.github/docs/sprout_home.png" alt="Sprout's mod list in the Stardew Night theme, with a switch for each mod and a Play button"><br>
   A simple GUI SMAPI mod manager for Stardew Valley.
 </p>
 
@@ -11,12 +11,13 @@
 
 - **Turn mods on and off** with a switch, or select several to change at once.
 - **Play** starts the game with SMAPI.
-- **Check for updates** to SMAPI and your mods. Sprout links to the new versions and doesn't install them for you.
+- **Install and update SMAPI** without leaving the app.
+- **Check for updates** to your mods, with links to the new versions.
 - **Spot problems**, such as mods that need a newer version of SMAPI.
 - **Install from Nexus Mods** with the site's "Mod Manager Download" button. **Update All** goes through your outdated mods: press the button on each page, and the next one opens by itself.
 - **Find mods** in SMAPI's list of known mods, with warnings about broken and abandoned ones.
 - **Import and export** mods as zip files.
-- **Themes**, including two inspired by the game.
+- **Themes**, including two inspired by the game: Stardew Night, which Sprout starts with, and Stardew.
 
 <p align="center">
   <img src="./.github/docs/sprout_stardew.png" width="70%" alt="The same mod list in the Stardew theme, with parchment and wood"><br>
