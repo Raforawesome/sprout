@@ -556,7 +556,7 @@ mod tests {
             add(&new.join("SaveBackup"), "SMAPI.SaveBackup", "2");
             add(&new.join("ConsoleCommands"), "SMAPI.ConsoleCommands", "2");
             let script = format!(
-                "{}; cp -R '{}/' Mods/",
+                "{}; cp -R '{}/.' Mods/",
                 install(tmp.path(), "4.5.2"),
                 new.display()
             );
