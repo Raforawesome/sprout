@@ -18,12 +18,16 @@ pub fn TitleHeader(sub_title: String) -> Element {
                 button {
                     class: "material-symbols-outlined title-button",
                     style: "color:#ff9f43",
+                    title: "Minimize",
+                    "aria-label": "Minimize",
                     onclick: |_| window().set_minimized(true),
                     "close_fullscreen"
                 }
                 button {
                     class: "material-symbols-outlined title-button",
                     style: "color:#ee5253",
+                    title: "Close",
+                    "aria-label": "Close",
                     onclick: |_| window().close(),
                     "cancel"
                 }
