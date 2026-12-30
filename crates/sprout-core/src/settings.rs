@@ -45,8 +45,6 @@ pub struct Settings {
     pub game_path: Option<PathBuf>,
     pub theme: Option<String>,
     pub header_rule: bool,
-    /// Whether the user has found the settings, so needs no hint any more.
-    pub opened_settings: bool,
 }
 
 impl Settings {
