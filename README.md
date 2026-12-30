@@ -13,7 +13,7 @@
 - **Play** starts the game with SMAPI.
 - **Install and update SMAPI** without leaving the app.
 - **Check for updates** to your mods, with links to the new versions.
-- **Spot problems**, such as mods that need a newer version of SMAPI.
+- **Spot problems**, such as mods that need a newer version of SMAPI, or another mod that's missing, disabled or too old.
 - **Install from Nexus Mods** with the site's "Mod Manager Download" button. **Update All** goes through your outdated mods: press the button on each page, and the next one opens by itself.
 - **Find mods** in SMAPI's list of known mods, with warnings about broken and abandoned ones.
 - **Import and export** mods as zip files.

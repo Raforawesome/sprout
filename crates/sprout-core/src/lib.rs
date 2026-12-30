@@ -5,6 +5,7 @@
 
 mod archive;
 pub mod catalog;
+mod dependencies;
 mod error;
 mod fs_util;
 mod game;
@@ -23,12 +24,13 @@ pub mod updates;
 mod version;
 
 pub use archive::{Import, Replacement};
+pub use dependencies::{Reason, Unmet};
 pub use error::{Error, Result};
 pub use game::GameDir;
 pub use installer::Installer;
 pub use library::{Location, Mod, ModId, ModLibrary, Problem, Scan};
 pub use link_handler::LinkHandler;
-pub use manifest::Manifest;
+pub use manifest::{Dependency, Manifest};
 pub use settings::{DataDir, Settings};
 pub use smapi::Smapi;
 pub use updates::{Update, Updates};

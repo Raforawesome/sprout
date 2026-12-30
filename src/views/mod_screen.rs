@@ -1,15 +1,15 @@
 use crate::{
     AppState,
     components::TitleHeader,
-    downloads::{self, Downloads, Event, Progress, open_page},
+    downloads::{self, Downloads, Event, Progress, open_in_browser, open_page},
     launch_config,
     views::DownloadWindow,
 };
 use dioxus::{desktop::window, document::eval, prelude::*};
 use rfd::AsyncFileDialog;
 use sprout_core::{
-    Error, GameDir, Import, Installer, LinkHandler, ModId, ModLibrary, Replacement, Result, Scan,
-    Update, Updates,
+    Error, GameDir, Import, Installer, LinkHandler, ModId, ModLibrary, Reason, Replacement, Result,
+    Scan, Unmet, Update, Updates, catalog,
     nexus::{self, ApiKey, Download},
     updates,
 };
@@ -45,6 +45,14 @@ struct Question {
     replacements: Rc<[Replacement]>,
 }
 
+/// Mods to disable, although others need them.
+#[derive(Clone)]
+struct Disabling {
+    ids: Vec<ModId>,
+    /// With their names.
+    dependents: Vec<(ModId, String)>,
+}
+
 /// The mods on screen and what's happening to them.
 #[derive(Clone, Copy, PartialEq)]
 struct ModList {
@@ -58,6 +66,7 @@ struct ModList {
     progress: Signal<Progress>,
     /// Asked one at a time.
     questions: Signal<Vec<Question>>,
+    disabling: Signal<Option<Disabling>>,
 }
 
 impl ModList {
@@ -171,6 +180,25 @@ impl ModList {
         self.selected.write().extend(moved.map(|(new, _)| new));
     }
 
+    /// Enabled mods that need any of these and aren't among them.
+    fn dependents(&self, ids: &[ModId]) -> Vec<(ModId, String)> {
+        let scan = self.scan.read();
+        let dependents = scan.dependents(ids).into_iter();
+        dependents
+            .map(|m| (m.id.clone(), m.manifest.name.clone()))
+            .collect()
+    }
+
+    /// Asks first if other mods need them.
+    async fn disable(mut self, state: AppState, ids: Vec<ModId>) {
+        let dependents = self.dependents(&ids);
+        if dependents.is_empty() {
+            self.set_enabled(state, ids, false).await;
+        } else {
+            self.disabling.set(Some(Disabling { ids, dependents }));
+        }
+    }
+
     /// Installs mods and leaves only them selected. Asks before replacing any
     /// with a version that isn't newer, unless `allow_older` is set.
     async fn import(self, state: AppState, source: Source, allow_older: bool) {
@@ -273,6 +301,7 @@ pub fn ModScreen() -> Element {
         downloads: use_signal(|| None),
         progress: use_signal(Progress::default),
         questions: use_signal(Vec::new),
+        disabling: use_signal(|| None),
     };
     use_hook(|| list.rescan(state));
     use_future(move || async move {
@@ -303,6 +332,7 @@ pub fn ModScreen() -> Element {
             Toolbar { list }
             ModTable { list }
             Problems { list }
+            MissingNeeds { list }
             Unchecked { list }
         }
         div {
@@ -312,6 +342,7 @@ pub fn ModScreen() -> Element {
             PlayButton {}
         }
         ConfirmReplace { list }
+        ConfirmDisable { list }
     }
 }
 
@@ -427,7 +458,7 @@ fn Selection(list: ModList) -> Element {
             button {
                 class: "btn btn-sm h-9 btn-tint tint-error",
                 disabled: busy,
-                onclick: move |_| list.set_enabled(state, list.selected_ids(), false),
+                onclick: move |_| list.disable(state, list.selected_ids()),
                 "Disable"
             }
             {separator.clone()}
@@ -449,6 +480,11 @@ fn Selection(list: ModList) -> Element {
         if confirming_delete() {
             ConfirmDelete {
                 names: selected_names(list),
+                dependents: list
+                    .dependents(&list.selected_ids())
+                    .into_iter()
+                    .map(|(_, name)| name)
+                    .collect::<Vec<_>>(),
                 on_cancel: move |()| confirming_delete.set(false),
                 on_confirm: move |()| async move {
                     confirming_delete.set(false);
@@ -515,6 +551,7 @@ fn selected_names(list: ModList) -> Vec<String> {
 #[component]
 fn ConfirmDelete(
     names: Vec<String>,
+    dependents: Vec<String>,
     on_cancel: EventHandler<()>,
     on_confirm: Callback<(), ()>,
 ) -> Element {
@@ -531,6 +568,15 @@ fn ConfirmDelete(
                         li { "{name}" }
                     }
                 }
+                if !dependents.is_empty() {
+                    p { class: "text-warning", "These mods need them and will stop working:" }
+                    ul {
+                        class: "mt-2 max-h-40 overflow-y-auto list-disc list-inside",
+                        for name in dependents {
+                            li { "{name}" }
+                        }
+                    }
+                }
                 div {
                     class: "modal-action",
                     button { class: "btn", onclick: move |_| on_cancel.call(()), "Cancel" }
@@ -538,6 +584,65 @@ fn ConfirmDelete(
                         class: "btn btn-error",
                         onclick: move |_| on_confirm.call(()),
                         "Move to Trash"
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Asks what to do with the mods that need the ones being disabled.
+#[component]
+fn ConfirmDisable(list: ModList) -> Element {
+    let state = use_context::<AppState>();
+    let mut disabling = list.disabling;
+    let Some(Disabling { ids, dependents }) = disabling.read().clone() else {
+        return rsx! {};
+    };
+    let all: Vec<_> = ids
+        .iter()
+        .chain(dependents.iter().map(|(id, _)| id))
+        .cloned()
+        .collect();
+    let title = match dependents.len() {
+        1 => "Another mod needs this".to_string(),
+        count => format!("{count} other mods need this"),
+    };
+    let disable_these = move |ids: Vec<ModId>| async move {
+        disabling.set(None);
+        list.set_enabled(state, ids, false).await;
+    };
+    rsx! {
+        div {
+            class: "modal modal-open",
+            role: "dialog",
+            div {
+                class: "modal-box",
+                p { class: "font-semibold text-lg", "{title}" }
+                ul {
+                    class: "my-4 max-h-60 overflow-y-auto list-disc list-inside",
+                    for (_, name) in dependents {
+                        li { "{name}" }
+                    }
+                }
+                p {
+                    class: "text-sm text-base-content/70",
+                    "SMAPI won't load them without it. You can disable them too."
+                }
+                div {
+                    class: "modal-action",
+                    button { class: "btn", onclick: move |_| disabling.set(None), "Cancel" }
+                    button {
+                        class: "btn",
+                        disabled: state.is_busy(),
+                        onclick: move |_| disable_these(ids.clone()),
+                        "Disable Anyway"
+                    }
+                    button {
+                        class: "btn btn-primary",
+                        disabled: state.is_busy(),
+                        onclick: move |_| disable_these(all.clone()),
+                        "Disable All"
                     }
                 }
             }
@@ -847,6 +952,9 @@ fn ModTable(list: ModList) -> Element {
                 td {
                     class: if m.is_enabled() { "text-base-content" } else { "text-base-content/70" },
                     "{m.manifest.name}"
+                    for unmet in scan.unmet(m) {
+                        Need { key: "{unmet.unique_id}", list, unmet }
+                    }
                 }
                 td {
                     class: "font-semibold text-base-content",
@@ -879,7 +987,14 @@ fn ModTable(list: ModList) -> Element {
                             move |evt: MouseEvent| {
                                 // The row behind this selects the mod.
                                 evt.stop_propagation();
-                                list.set_enabled(state, vec![id.clone()], !enabled)
+                                let ids = vec![id.clone()];
+                                async move {
+                                    if enabled {
+                                        list.disable(state, ids).await;
+                                    } else {
+                                        list.set_enabled(state, ids, true).await;
+                                    }
+                                }
                             }
                         },
                     }
@@ -907,6 +1022,119 @@ fn ModTable(list: ModList) -> Element {
                     }
                 }
                 tbody { {rows} }
+            }
+        }
+    }
+}
+
+/// What a mod can't load without, and a way to fix it.
+#[component]
+fn Need(list: ModList, unmet: Unmet) -> Element {
+    let state = use_context::<AppState>();
+    let mut searching = use_signal(|| false);
+    let Unmet {
+        unique_id,
+        name,
+        reason,
+    } = unmet;
+
+    let find = {
+        let name = name.clone();
+        move |evt: MouseEvent| {
+            // The row behind this selects the mod.
+            evt.stop_propagation();
+            let (id, name) = (unique_id.clone(), name.clone());
+            async move {
+                searching.set(true);
+                if let Err(message) = open_mod_page(id, name).await {
+                    state.report([message]);
+                }
+                searching.set(false);
+            }
+        }
+    };
+    let text = describe(&name, &reason);
+    rsx! {
+        div {
+            class: "mt-1 flex flex-row items-center gap-2 text-sm text-warning",
+            span { "{text}" }
+            if let Reason::Disabled(id) = reason {
+                button {
+                    class: "btn btn-xs btn-tint tint-success",
+                    title: "Enable {name} and everything it needs",
+                    disabled: state.is_busy(),
+                    onclick: move |evt: MouseEvent| {
+                        evt.stop_propagation();
+                        let ids = list.scan.peek().with_requirements(&id);
+                        list.set_enabled(state, ids, true)
+                    },
+                    "Enable It"
+                }
+            } else {
+                button {
+                    class: "btn btn-xs btn-tint tint-primary",
+                    title: "Look up the page of {name} and open it in your browser",
+                    disabled: searching(),
+                    onclick: find,
+                    if searching() {
+                        span { class: "loading loading-spinner loading-xs" }
+                    }
+                    "Get It ↗"
+                }
+            }
+        }
+    }
+}
+
+fn describe(name: &str, reason: &Reason) -> String {
+    match reason {
+        Reason::NotInstalled => format!("Needs {name}, which isn't installed"),
+        Reason::Disabled(_) => format!("Needs {name}, which is disabled"),
+        Reason::TooOld { installed, minimum } => {
+            format!("Needs {name} {minimum} or newer, and you have {installed}")
+        }
+    }
+}
+
+/// Finds a mod in SMAPI's list of known mods and opens its page.
+async fn open_mod_page(id: String, name: String) -> std::result::Result<(), String> {
+    let text = catalog::download().await.map_err(|e| e.to_string())?;
+    let page = tokio::task::spawn_blocking(move || {
+        let listings = catalog::parse(&text)?;
+        let listing = listings.iter().find(|listing| listing.has_id(&id));
+        Ok::<_, Error>(listing.and_then(|listing| listing.page()))
+    });
+    let page = page.await.map_err(|e| e.to_string())?;
+    let page = page.map_err(|e| e.to_string())?.ok_or_else(|| {
+        format!(
+            "Couldn't find a page for {name}. The page of the mod that needs it may have a link"
+        )
+    })?;
+    open_in_browser(&page.url)
+}
+
+/// Sums up what's on the rows, since those may be out of sight.
+#[component]
+fn MissingNeeds(list: ModList) -> Element {
+    let scan = list.scan.read();
+    let affected = scan.mods.iter().filter_map(|m| {
+        let needs = scan.unmet(m);
+        let needs: Vec<_> = needs.iter().map(|u| u.name.as_str()).collect();
+        (!needs.is_empty()).then(|| format!("{}: needs {}", m.manifest.name, needs.join(", ")))
+    });
+    let affected: Vec<_> = affected.collect();
+    if affected.is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        details {
+            class: "text-sm text-warning",
+            summary { "Mods that won't load without other mods: {affected.len()}" }
+            ul {
+                class: "max-h-32 overflow-y-auto break-words",
+                for line in affected {
+                    li { "{line}" }
+                }
             }
         }
     }

@@ -51,6 +51,12 @@ impl Listing {
         self.name.split(',').next().unwrap_or_default().trim()
     }
 
+    /// Mods that changed their ID are listed with all of them.
+    pub fn has_id(&self, id: &str) -> bool {
+        let mut ids = self.id.split(',');
+        ids.any(|own| own.trim().eq_ignore_ascii_case(id.trim()))
+    }
+
     /// Follows SMAPI's own rules for entries without a status.
     pub fn problem(&self) -> Option<Problem> {
         match self.status.as_deref() {
@@ -223,6 +229,8 @@ mod tests {
         );
 
         assert_eq!(listing("").main_name(), "A");
+        let renamed = listing(r#", "id": "me.New, me.Old""#);
+        assert!(renamed.has_id("ME.old") && !renamed.has_id("me"));
         assert_eq!(listing("").note(), None);
         let note = listing(r##", "summary": "use [A](#) or [B](https://b.c) [now].""##).note();
         assert_eq!(note.as_deref(), Some("use A or B [now]."));
