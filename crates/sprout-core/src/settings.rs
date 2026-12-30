@@ -1,5 +1,5 @@
 use crate::{Error, Result, error::IoContext};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     fs,
     io::{ErrorKind, Write},
@@ -44,8 +44,42 @@ impl DataDir {
         self.0.join("links-address")
     }
 
+    pub(crate) fn profiles_file(&self) -> PathBuf {
+        self.0.join("profiles.json")
+    }
+
     fn settings_file(&self) -> PathBuf {
         self.0.join("settings.json")
+    }
+
+    /// Returns `None` if the file doesn't exist.
+    pub(crate) fn read_json<T: DeserializeOwned>(&self, path: &Path) -> Result<Option<T>> {
+        match fs::read(path) {
+            Ok(bytes) => {
+                serde_json::from_slice(&bytes)
+                    .map(Some)
+                    .map_err(|source| Error::Settings {
+                        path: path.to_path_buf(),
+                        source,
+                    })
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e).context("read", path),
+        }
+    }
+
+    /// Replaces the file in one go, so that it's never half written.
+    pub(crate) fn write_json(&self, path: &Path, value: &impl Serialize) -> Result<()> {
+        let json = serde_json::to_vec_pretty(value).map_err(|source| Error::Settings {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        let mut file = tempfile::NamedTempFile::new_in(&self.0).context("write to", &self.0)?;
+        file.write_all(&json).context("write to", path)?;
+        file.persist(path)
+            .map_err(|e| e.error)
+            .context("write to", path)?;
+        Ok(())
     }
 }
 
@@ -60,14 +94,7 @@ pub struct Settings {
 impl Settings {
     /// Returns the defaults if nothing has been saved yet.
     pub fn load(data: &DataDir) -> Result<Self> {
-        let path = data.settings_file();
-        match fs::read(&path) {
-            Ok(bytes) => {
-                serde_json::from_slice(&bytes).map_err(|source| Error::Settings { path, source })
-            }
-            Err(e) if e.kind() == ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(e).context("read", path),
-        }
+        Ok(data.read_json(&data.settings_file())?.unwrap_or_default())
     }
 
     /// Changes the saved settings, keeping anything another window has saved
@@ -75,21 +102,8 @@ impl Settings {
     pub fn update(data: &DataDir, change: impl FnOnce(&mut Self)) -> Result<Self> {
         let mut settings = Self::load(data).unwrap_or_default();
         change(&mut settings);
-        settings.save(&data.0, &data.settings_file())?;
+        data.write_json(&data.settings_file(), &settings)?;
         Ok(settings)
-    }
-
-    fn save(&self, folder: &Path, path: &Path) -> Result<()> {
-        let json = serde_json::to_vec_pretty(self).map_err(|source| Error::Settings {
-            path: path.to_path_buf(),
-            source,
-        })?;
-        let mut file = tempfile::NamedTempFile::new_in(folder).context("write to", folder)?;
-        file.write_all(&json).context("write to", path)?;
-        file.persist(path)
-            .map_err(|e| e.error)
-            .context("write to", path)?;
-        Ok(())
     }
 }
 

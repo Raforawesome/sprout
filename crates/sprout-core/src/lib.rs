@@ -17,6 +17,7 @@ mod library;
 mod link_handler;
 mod manifest;
 pub mod nexus;
+mod profiles;
 mod settings;
 mod smapi;
 #[cfg(test)]
@@ -33,6 +34,7 @@ pub use installer::Installer;
 pub use library::{Location, Mod, ModId, ModLibrary, Problem, Scan};
 pub use link_handler::LinkHandler;
 pub use manifest::{Dependency, Manifest};
+pub use profiles::Profiles;
 pub use settings::{DataDir, Settings};
 pub use smapi::Smapi;
 pub use updates::{Update, Updates};
