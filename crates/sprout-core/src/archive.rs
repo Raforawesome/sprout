@@ -75,7 +75,9 @@ impl ModLibrary {
         archive.extract(&contents).map_err(zip_error)?;
         wrap_single_mod(&contents, zip_path)?;
 
-        let incoming = scan_root(&contents, Location::Enabled)?.mods;
+        let mut incoming = scan_root(&contents, Location::Enabled)?.mods;
+        // Systems list folders in different orders.
+        incoming.sort_by(|a, b| a.id.relative.cmp(&b.id.relative));
         if incoming.is_empty() {
             return Err(Error::NoModsInArchive(zip_path.to_path_buf()));
         }
