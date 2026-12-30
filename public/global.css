@@ -105,6 +105,45 @@ body {
     outline-offset: 2px;
 }
 
+/* A checkbox in the same style: ticked, or with a dash if only some are. */
+.tick {
+    --tint: var(--select, var(--color-primary));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 45%, transparent);
+    border-radius: 4px;
+    cursor: pointer;
+}
+.tick:is([aria-checked="true"], [aria-checked="mixed"]) {
+    border-color: var(--tint);
+    background-color: color-mix(in oklab, var(--tint) 26%, var(--color-base-300));
+}
+.tick::after {
+    border: solid var(--color-base-content);
+}
+.tick[aria-checked="true"]::after {
+    content: "";
+    width: 5px;
+    height: 10px;
+    border-width: 0 2px 2px 0;
+    transform: translateY(-1px) rotate(45deg);
+}
+.tick[aria-checked="mixed"]::after {
+    content: "";
+    width: 8px;
+    border-width: 0 0 2px;
+}
+.tick:hover {
+    border-color: var(--color-base-content);
+}
+.tick:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
 /* A tint, so that the text colours stay readable, and a bar for themes where
    any tint is subtle. */
 .row-selected {

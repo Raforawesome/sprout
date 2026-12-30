@@ -1,5 +1,5 @@
 use crate::{AppState, components::TitleHeader, launch_config, links, views::DownloadWindow};
-use dioxus::{desktop::window, prelude::*};
+use dioxus::{desktop::window, document::eval, prelude::*};
 use rfd::AsyncFileDialog;
 use sprout_core::{
     Error, GameDir, Import, Installer, ModId, ModLibrary, Replacement, Result, Scan, Update,
@@ -58,6 +58,15 @@ impl ModList {
         if !selected.remove(id) {
             selected.insert(id.clone());
         }
+    }
+
+    fn select_all(mut self) {
+        let ids = self.scan.read().mods.iter().map(|m| m.id.clone()).collect();
+        self.selected.set(ids);
+    }
+
+    fn select_none(mut self) {
+        self.selected.write().clear();
     }
 
     /// The selected mods, in the order they're listed.
@@ -194,6 +203,25 @@ async fn download(state: AppState, link: &str) -> Result<Download> {
     Nexus::new(key)?.download(&link).await
 }
 
+/// Tells which selection shortcut was pressed: Cmd+A or Ctrl+A for "all", and
+/// Escape for "none". Text fields and dialogs keep these keys to themselves.
+const SELECTION_KEYS: &str = r#"
+    document.removeEventListener("keydown", window.selectionKeys);
+    window.selectionKeys = event => {
+        const inField = event.target.closest("input, textarea");
+        if (inField || document.querySelector("dialog[open], .modal-open")) return;
+        const command = event.metaKey || event.ctrlKey;
+        if (command && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "a") {
+            event.preventDefault();
+            dioxus.send("all");
+        } else if (event.key === "Escape") {
+            dioxus.send("none");
+        }
+    };
+    document.addEventListener("keydown", window.selectionKeys);
+    await new Promise(() => {});
+"#;
+
 async fn install_smapi(game: GameDir, library: ModLibrary) -> Result<()> {
     let installer = Installer::download(&game).await?;
     let work = move || installer.run(&game, &library);
@@ -214,6 +242,15 @@ pub fn ModScreen() -> Element {
         questions: use_signal(Vec::new),
     };
     use_hook(|| list.rescan(state));
+    use_future(move || async move {
+        let mut keys = eval(SELECTION_KEYS);
+        while let Ok(key) = keys.recv::<String>().await {
+            match key.as_str() {
+                "all" => list.select_all(),
+                _ => list.select_none(),
+            }
+        }
+    });
     use_future(move || async move {
         loop {
             list.install_link(state, &links::next().await).await;
@@ -699,7 +736,23 @@ fn ModTable(list: ModList) -> Element {
                 "aria-selected": selected.contains(&m.id),
                 onclick: move |_| list.toggle(&id),
 
-                th { class: "w-1 text-xs text-base-content/60", "{i + 1}" }
+                td {
+                    class: "w-1",
+                    button {
+                        class: "tick",
+                        role: "checkbox",
+                        "aria-checked": selected.contains(&m.id),
+                        "aria-label": "Select {m.manifest.name}",
+                        onclick: {
+                            let id = m.id.clone();
+                            move |evt: MouseEvent| {
+                                // The row behind this does the same.
+                                evt.stop_propagation();
+                                list.toggle(&id);
+                            }
+                        },
+                    }
+                }
                 td {
                     class: if m.is_enabled() { "text-base-content" } else { "text-base-content/70" },
                     "{m.manifest.name}"
@@ -752,7 +805,10 @@ fn ModTable(list: ModList) -> Element {
                 thead {
                     tr {
                         class: "sticky top-0 z-1 bg-base-300",
-                        th {} // line numbers
+                        th {
+                            class: "w-1",
+                            SelectAll { list }
+                        }
                         th { "Name" }
                         th { "Version" }
                         th { "Min SMAPI" }
@@ -761,6 +817,35 @@ fn ModTable(list: ModList) -> Element {
                 }
                 tbody { {rows} }
             }
+        }
+    }
+}
+
+#[component]
+fn SelectAll(list: ModList) -> Element {
+    let total = list.scan.read().mods.len();
+    let count = list.selected.read().len();
+    if total == 0 {
+        return rsx! {};
+    }
+    let (state, action) = match count {
+        0 => ("false", "Select all"),
+        _ if count == total => ("true", "Clear selection"),
+        _ => ("mixed", "Select all"),
+    };
+    let shortcut = match (count == total, cfg!(target_os = "macos")) {
+        (true, _) => "Esc",
+        (false, true) => "⌘A",
+        (false, false) => "Ctrl+A",
+    };
+    rsx! {
+        button {
+            class: "tick",
+            role: "checkbox",
+            "aria-checked": state,
+            "aria-label": "Select all mods",
+            title: "{action} ({shortcut})",
+            onclick: move |_| if count == total { list.select_none() } else { list.select_all() },
         }
     }
 }
