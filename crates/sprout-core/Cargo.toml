@@ -6,6 +6,7 @@ description = "Mod management for Stardew Valley, independent of any UI."
 
 [dependencies]
 dirs = "6.0.0"
+getrandom = { version = "0.3", features = ["std"] }
 json5 = "0.4.1"
 reqwest = { version = "0.12.9", features = ["json"] }
 serde = { version = "1.0.203", features = ["derive"] }
@@ -15,6 +16,9 @@ tempfile = "3.20"
 thiserror = "2"
 trash = "5"
 zip = "2.6.1"
+
+[target.'cfg(windows)'.dependencies]
+windows-registry = "0.101"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }

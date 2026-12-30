@@ -31,6 +31,9 @@ fn App() -> Element {
 
 fn main() {
     dioxus::logger::init(Level::INFO).expect("Failed to initialize logger");
+    if !sprout::links::should_open(std::env::args().skip(1)) {
+        return;
+    }
     LaunchBuilder::desktop()
         .with_cfg(
             sprout::launch_config()

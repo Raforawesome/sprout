@@ -8,8 +8,8 @@ use crate::{
 use dioxus::{desktop::window, document::eval, prelude::*};
 use rfd::AsyncFileDialog;
 use sprout_core::{
-    Error, GameDir, Import, Installer, ModId, ModLibrary, Replacement, Result, Scan, Update,
-    Updates,
+    Error, GameDir, Import, Installer, LinkHandler, ModId, ModLibrary, Replacement, Result, Scan,
+    Update, Updates,
     nexus::{self, ApiKey, Download},
     updates,
 };
@@ -694,8 +694,7 @@ fn UpdateLink(update: Update) -> Element {
 
 /// Whether the button on the page will bring the update back to Sprout.
 fn can_link_to_file(state: AppState, update: &Update) -> bool {
-    // Only macOS passes the site's links on to Sprout so far.
-    cfg!(target_os = "macos")
+    state.link_handler() == LinkHandler::Sprout
         && nexus::mod_id(update).is_some()
         && matches!(ApiKey::load(&state.data()), Ok(Some(_)))
 }

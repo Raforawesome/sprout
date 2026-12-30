@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use sprout_core::{DataDir, GameDir, ModLibrary, Result, Settings};
+use sprout_core::{DataDir, GameDir, LinkHandler, ModLibrary, Result, Settings};
 use std::path::Path;
 
 pub const THEMES: [&str; 14] = [
@@ -32,6 +32,7 @@ pub struct AppState {
     /// How many tasks are changing files.
     busy: Signal<usize>,
     downloading: Signal<bool>,
+    link_handler: Signal<LinkHandler>,
     messages: Signal<Vec<String>>,
 }
 
@@ -50,6 +51,7 @@ impl AppState {
             library: Signal::new(None),
             busy: Signal::new(0),
             downloading: Signal::new(false),
+            link_handler: Signal::new(LinkHandler::current()),
             messages: Signal::new(messages),
         })
     }
@@ -101,6 +103,17 @@ impl AppState {
 
     pub fn set_downloading(mut self, downloading: bool) {
         self.downloading.set(downloading);
+    }
+
+    /// Which app gets the links from the buttons on Nexus Mods.
+    pub fn link_handler(&self) -> LinkHandler {
+        (self.link_handler)()
+    }
+
+    pub fn receive_links(mut self) -> Result<()> {
+        let result = LinkHandler::use_sprout();
+        self.link_handler.set(LinkHandler::current());
+        result
     }
 
     pub fn open_game(mut self, folder: &Path) -> Result<()> {

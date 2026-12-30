@@ -130,10 +130,7 @@ fn SettingsModal() -> Element {
                     }
                 }
 
-                // Only macOS passes the site's links on to Sprout so far.
-                if cfg!(target_os = "macos") {
-                    NexusAccount {}
-                }
+                NexusAccount {}
 
                 div {
                     class: "flex flex-col gap-2",
