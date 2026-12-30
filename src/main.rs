@@ -34,6 +34,18 @@ fn main() {
     if !sprout::links::should_open(std::env::args().skip(1)) {
         return;
     }
+    #[cfg(windows)]
+    if dioxus::desktop::wry::webview_version().is_err() {
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("Sprout")
+            .set_description(
+                "Sprout needs Microsoft Edge WebView2, which isn't installed. \
+                 Get it from https://go.microsoft.com/fwlink/p/?LinkId=2124703",
+            )
+            .show();
+        return;
+    }
     LaunchBuilder::desktop()
         .with_cfg(
             sprout::launch_config()

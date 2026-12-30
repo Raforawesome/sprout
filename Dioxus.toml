@@ -19,6 +19,10 @@ icon = [
 # `dx bundle` ignores `url_schemes` below, so this file lists them again.
 info_plist_path = "packaging/Info.plist"
 
+[bundle.windows]
+# The default includes all of WebView2, but for the wrong processor.
+webview_install_mode = { DownloadBootstrapper = { silent = true } }
+
 [bundle.windows.nsis]
 installer_hooks = "packaging/uninstall.nsh"
 
