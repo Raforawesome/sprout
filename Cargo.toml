@@ -5,6 +5,8 @@ members = ["crates/*"]
 name = "sprout"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
 
 [dependencies]
 # Keep in step with the Dioxus CLI, including DX_VERSION in release.yml.
