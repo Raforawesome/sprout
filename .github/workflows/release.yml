@@ -125,6 +125,8 @@ jobs:
 
       - name: Cache Dependencies
         uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
 
       - name: Build Release
         run: dx bundle --desktop --release --package-types nsis --out-dir bundle
@@ -137,6 +139,14 @@ jobs:
 
       - name: Try the Installer
         run: ./packaging/try-windows.ps1 "${{ env.RELEASE_NAME }}-windows-x86_64-setup.exe"
+
+      - name: Upload Screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshot-of-windows
+          path: screenshot.png
+          if-no-files-found: ignore
 
       - name: Upload Artifacts
         uses: actions/upload-artifact@v4
@@ -173,6 +183,6 @@ jobs:
           name: Sprout ${{ env.VERSION }}
           draft: true
           files: |
-            artifacts/*/*
+            artifacts/${{ env.RELEASE_NAME }}-*/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

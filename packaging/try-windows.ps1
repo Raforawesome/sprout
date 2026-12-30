@@ -18,7 +18,21 @@ $key = "HKCU:\Software\Classes\nxm"
 Start-Process $Installer -ArgumentList "/S" -Wait
 Wait-Until "installs" { Test-Path $exe }
 
-$first = Start-Process $exe -PassThru
+$env:RUST_BACKTRACE = "1"
+$first = Start-Process $exe -PassThru -RedirectStandardError errors.txt -RedirectStandardOutput output.txt
+$null = $first.Handle # Otherwise the exit code gets lost.
+Start-Sleep -Seconds 8
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$picture = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+[System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
+$picture.Save("$PWD\screenshot.png")
+if ($first.HasExited) {
+    Get-Content output.txt, errors.txt
+    Get-ChildItem $folder -Recurse | ForEach-Object FullName
+    Get-WinEvent -FilterHashtable @{ LogName = "Application"; Level = 2 } -MaxEvents 3 -ErrorAction Ignore | Format-List
+    throw "Failed: stays open (exit code $($first.ExitCode))"
+}
 Wait-Until "waits for links" { Test-Path "$env:LOCALAPPDATA\.sprout\links-address" }
 
 $link = "nxm://stardewvalley/mods/1/files/2?key=k&expires=9"
