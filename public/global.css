@@ -296,7 +296,11 @@ div[data-theme="stardew night"] {
     border-color: var(--rim);
 }
 
-/* The plain warning color is too pale to read on light themes. */
 .caution {
+    color: var(--color-warning);
+}
+/* It's too pale to read on the light themes. */
+[data-theme="light"] .caution,
+[data-theme="stardew"] .caution {
     color: color-mix(in oklab, var(--color-warning) 50%, var(--color-base-content));
 }
