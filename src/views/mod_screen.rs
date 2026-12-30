@@ -3,7 +3,8 @@ use crate::{
     components::TitleHeader,
     downloads::{self, Downloads, Event, Progress, open_in_browser, open_page},
     launch_config,
-    views::{DownloadWindow, profile_menu::ProfileMenu},
+    util::{ago, open_file},
+    views::{DownloadWindow, profile_menu::ProfileMenu, saves_screen::SavesScreen},
 };
 use dioxus::{desktop::window, document::eval, prelude::*};
 use rfd::AsyncFileDialog;
@@ -18,10 +19,17 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
-    time::{Duration, SystemTime},
+    time::Duration,
 };
 
 const LOG_INTERVAL: Duration = Duration::from_secs(3);
+
+/// The screens that the title switches between.
+#[derive(Clone, Copy, PartialEq)]
+enum Tab {
+    Mods,
+    Saves,
+}
 
 /// A zip with mods.
 #[derive(Clone)]
@@ -327,10 +335,14 @@ pub fn ModScreen() -> Element {
         disabling: use_signal(|| None),
         log: use_signal(|| None),
     };
+    let mut tab = use_signal(|| Tab::Mods);
     use_hook(|| list.rescan(state));
     use_future(move || async move {
         let mut keys = eval(SELECTION_KEYS);
         while let Ok(key) = keys.recv::<String>().await {
+            if tab() != Tab::Mods {
+                continue;
+            }
             match key.as_str() {
                 "all" => list.select_all(),
                 _ => list.select_none(),
@@ -351,19 +363,49 @@ pub fn ModScreen() -> Element {
     });
 
     rsx! {
-        TitleHeader { sub_title: "Mod List" }
+        TitleHeader {
+            div {
+                class: "title-tabs",
+                role: "tablist",
+                for (name, this) in [("Mods", Tab::Mods), ("Saves", Tab::Saves)] {
+                    button {
+                        role: "tab",
+                        "aria-selected": tab() == this,
+                        // The header behind this drags the window.
+                        onmousedown: |evt| evt.stop_propagation(),
+                        onclick: move |_| tab.set(this),
+                        "{name}"
+                    }
+                }
+            }
+        }
         div {
             class: "flex-1 min-h-0 flex flex-col gap-3 px-5 pt-1 pb-4",
-            Toolbar { list }
-            ModTable { list }
-            LastGame { list }
-            Problems { list }
-            MissingNeeds { list }
-            Unchecked { list }
+            // Downloads go on in this component, whichever tab is open.
+            if tab() == Tab::Mods {
+                Toolbar { list }
+                ModTable { list }
+                LastGame { list }
+                Problems { list }
+                MissingNeeds { list }
+                Unchecked { list }
+            } else {
+                SavesScreen {}
+            }
         }
         div {
             class: "flex flex-row items-center gap-5 plank px-5 py-3 bg-base-300 border-t border-base-content/20",
-            div { class: "flex-1 min-w-0", Selection { list } }
+            div {
+                class: "flex-1 min-w-0",
+                if tab() == Tab::Mods {
+                    Selection { list }
+                } else {
+                    p {
+                        class: "text-sm text-base-content/60",
+                        "Close the game before restoring a backup"
+                    }
+                }
+            }
             SmapiVersion { list }
             PlayButton {}
         }
@@ -562,7 +604,7 @@ fn PlayButton() -> Element {
 }
 
 #[component]
-fn Icon(name: &'static str) -> Element {
+pub fn Icon(name: &'static str) -> Element {
     rsx! {
         span { class: "material-symbols-outlined button-icon", "aria-hidden": true, "{name}" }
     }
@@ -1229,31 +1271,6 @@ fn LastGame(list: ModList) -> Element {
     }
 }
 
-fn ago(time: SystemTime) -> String {
-    let minutes = time.elapsed().unwrap_or_default().as_secs() / 60;
-    let (count, unit) = match minutes {
-        0 => return "just now".to_string(),
-        1..60 => (minutes, "minute"),
-        60..1440 => (minutes / 60, "hour"),
-        _ => (minutes / 1440, "day"),
-    };
-    let plural = if count == 1 { "" } else { "s" };
-    format!("{count} {unit}{plural} ago")
-}
-
-/// Opens a file in the app that the user has for it.
-fn open_file(path: &Path) -> std::io::Result<()> {
-    let program = match std::env::consts::OS {
-        "macos" => "open",
-        "windows" => "explorer",
-        _ => "xdg-open",
-    };
-    let mut child = std::process::Command::new(program).arg(path).spawn()?;
-    // Finished processes linger on Unix until something waits for them.
-    std::thread::spawn(move || child.wait());
-    Ok(())
-}
-
 /// Sums up what's on the rows, since those may be out of sight.
 #[component]
 fn MissingNeeds(list: ModList) -> Element {
@@ -1328,19 +1345,5 @@ fn Problems(list: ModList) -> Element {
                 }
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rounds_down_how_long_ago_it_was() {
-        let ago = |seconds| ago(SystemTime::now() - Duration::from_secs(seconds));
-        assert_eq!(ago(59), "just now");
-        assert_eq!(ago(60), "1 minute ago");
-        assert_eq!(ago(3 * 3600 - 1), "2 hours ago");
-        assert_eq!(ago(49 * 3600), "2 days ago");
     }
 }

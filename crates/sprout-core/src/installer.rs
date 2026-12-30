@@ -190,7 +190,7 @@ fn check_folder(game: &GameDir) -> Result<()> {
     staging_dir(game.path()).map(drop)
 }
 
-fn is_game_running() -> bool {
+pub(crate) fn is_game_running() -> bool {
     let mut command = if cfg!(windows) {
         let mut command = Command::new("tasklist");
         command.args(["/fo", "csv", "/nh"]);

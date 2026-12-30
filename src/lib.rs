@@ -4,6 +4,7 @@ pub mod components;
 mod downloads;
 pub mod links;
 mod state;
+mod util;
 pub mod views;
 
 pub use state::AppState;
