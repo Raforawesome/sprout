@@ -21,12 +21,13 @@ const GAME: &str = "stardewvalley";
 
 /// The page that lists a mod's files, if the update is on Nexus Mods.
 pub fn files_page(update: &Update) -> Option<String> {
-    let id = mod_id(&update.url)?;
+    let id = mod_id(update)?;
     Some(format!("{SITE}/{GAME}/mods/{id}?tab=files"))
 }
 
-fn mod_id(page: &str) -> Option<u64> {
-    let url = Url::parse(page).ok()?;
+/// The number of the mod on Nexus Mods, if the update is from there.
+pub fn mod_id(update: &Update) -> Option<u64> {
+    let url = Url::parse(&update.url).ok()?;
     let host = url.host_str()?;
     if !matches!(host, "www.nexusmods.com" | "nexusmods.com") {
         return None;
@@ -108,6 +109,17 @@ impl DownloadLink {
             file_id: number(file_id)?,
             permission,
         })
+    }
+}
+
+impl DownloadLink {
+    pub fn mod_id(&self) -> u64 {
+        self.mod_id
+    }
+
+    /// Pressing the button again gives a link with another key.
+    pub fn is_same_file(&self, other: &Self) -> bool {
+        (self.mod_id, self.file_id) == (other.mod_id, other.file_id)
     }
 }
 
@@ -230,7 +242,7 @@ impl Nexus {
         struct Files {
             files: Vec<ListedFile>,
         }
-        let id = mod_id(&update.url).ok_or(Error::NexusLink)?;
+        let id = mod_id(update).ok_or(Error::NexusLink)?;
         let path = format!("/v1/games/{GAME}/mods/{id}/files.json");
         let Files { files } = self.get(&path, &[]).await?;
         let page = format!("{SITE}/{GAME}/mods/{id}?tab=files");

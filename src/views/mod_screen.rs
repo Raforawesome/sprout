@@ -1,10 +1,16 @@
-use crate::{AppState, components::TitleHeader, launch_config, links, views::DownloadWindow};
+use crate::{
+    AppState,
+    components::TitleHeader,
+    downloads::{self, Downloads, Event, Progress, open_page},
+    launch_config,
+    views::DownloadWindow,
+};
 use dioxus::{desktop::window, document::eval, prelude::*};
 use rfd::AsyncFileDialog;
 use sprout_core::{
     Error, GameDir, Import, Installer, ModId, ModLibrary, Replacement, Result, Scan, Update,
     Updates,
-    nexus::{self, ApiKey, Download, DownloadLink, Nexus},
+    nexus::{self, ApiKey, Download},
     updates,
 };
 use std::{
@@ -48,6 +54,8 @@ struct ModList {
     updates: Signal<Option<Updates>>,
     checking: Signal<bool>,
     installing_smapi: Signal<bool>,
+    downloads: Signal<Option<Rc<Downloads>>>,
+    progress: Signal<Progress>,
     /// Asked one at a time.
     questions: Signal<Vec<Question>>,
 }
@@ -165,42 +173,65 @@ impl ModList {
 
     /// Installs mods and leaves only them selected. Asks before replacing any
     /// with a version that isn't newer, unless `allow_older` is set.
-    async fn import(mut self, state: AppState, source: Source, allow_older: bool) {
+    async fn import(self, state: AppState, source: Source, allow_older: bool) {
         let zip = source.clone();
         let done = self
             .run(state, move |library| {
                 vec![library.import_zip(zip.path(), allow_older)]
             })
             .await;
-        match done.into_iter().next() {
-            Some(Import::Done(ids)) => self.selected.set(ids.into_iter().collect()),
-            Some(Import::NotNewer(replacements)) => self.questions.write().push(Question {
+        for import in done {
+            self.show_import(import, source.clone());
+        }
+    }
+
+    fn show_import(mut self, import: Import, source: Source) {
+        match import {
+            Import::Done(ids) => self.selected.set(ids.into_iter().collect()),
+            Import::NotNewer(replacements) => self.questions.write().push(Question {
                 source,
                 replacements: replacements.into(),
             }),
-            None => {}
         }
     }
 
-    /// Downloads and installs a mod from Nexus Mods.
-    async fn install_link(self, state: AppState, link: &str) {
-        state.set_downloading(true);
-        let download = download(state, link).await;
-        state.set_downloading(false);
-        match download {
-            Ok(download) => {
-                let source = Source::Download(Arc::new(download));
-                self.import(state, source, false).await;
+    /// Shows what the downloads are doing.
+    fn show_download(mut self, state: AppState, event: Event) {
+        match event {
+            Event::Progress => {
+                let progress = self.downloads.peek().as_ref().map(|d| d.progress());
+                let progress = progress.unwrap_or_default();
+                state.set_downloading(progress.is_active);
+                self.progress.set(progress);
             }
-            Err(e) => state.report([e.to_string()]),
+            Event::InstallStarted => state.begin_work(),
+            Event::InstallFinished(result, download) => {
+                self.rescan(state);
+                state.end_work();
+                match result {
+                    Ok(import) => self.show_import(import, Source::Download(download)),
+                    Err(e) => state.report([e.to_string()]),
+                }
+            }
+            Event::Failed(message) => state.report([message]),
         }
     }
-}
 
-async fn download(state: AppState, link: &str) -> Result<Download> {
-    let link = DownloadLink::parse(link)?;
-    let key = ApiKey::load(&state.data())?.ok_or(Error::NexusKeyMissing)?;
-    Nexus::new(key)?.download(&link).await
+    /// Updates that Sprout can take the user through, one for each page.
+    fn nexus_updates(&self) -> Vec<(String, Update)> {
+        let updates = self.updates.read();
+        let Some(updates) = updates.as_ref() else {
+            return vec![];
+        };
+        let mut pages = HashSet::new();
+        let scan = self.scan.read();
+        let found = scan.mods.iter().filter_map(|m| {
+            let update = updates.for_mod(&m.manifest)?;
+            let is_new = pages.insert(nexus::mod_id(update)?);
+            is_new.then(|| (m.manifest.name.clone(), update.clone()))
+        });
+        found.collect()
+    }
 }
 
 /// Tells which selection shortcut was pressed: Cmd+A or Ctrl+A for "all", and
@@ -239,6 +270,8 @@ pub fn ModScreen() -> Element {
         updates: use_signal(|| None),
         checking: use_signal(|| false),
         installing_smapi: use_signal(|| false),
+        downloads: use_signal(|| None),
+        progress: use_signal(Progress::default),
         questions: use_signal(Vec::new),
     };
     use_hook(|| list.rescan(state));
@@ -252,8 +285,14 @@ pub fn ModScreen() -> Element {
         }
     });
     use_future(move || async move {
-        loop {
-            list.install_link(state, &links::next().await).await;
+        let Some(library) = state.library() else {
+            return;
+        };
+        let (downloads, mut events) = Downloads::start(state.data(), library);
+        let mut current = list.downloads;
+        current.set(Some(Rc::new(downloads)));
+        while let Some(event) = events.recv().await {
+            list.show_download(state, event);
         }
     });
 
@@ -282,6 +321,7 @@ fn Toolbar(list: ModList) -> Element {
     let state = use_context::<AppState>();
     let busy = state.is_busy();
     let downloading = state.is_downloading();
+    let waiting = list.progress.read().waiting;
     let checking = (list.checking)();
 
     let import = move |_| async move {
@@ -330,11 +370,14 @@ fn Toolbar(list: ModList) -> Element {
                 p {
                     class: "text-sm text-base-content/60 whitespace-nowrap",
                     role: "status",
-                    "Downloading from Nexus Mods"
+                    "Downloading"
+                    if waiting > 0 {
+                        ", {waiting} waiting"
+                    }
                 }
             }
             div {
-                class: "flex-1 text-right text-sm text-base-content/60",
+                class: "flex-1 min-w-0 flex flex-row items-center justify-end gap-2 text-sm text-base-content/60",
                 UpdateSummary { list }
             }
         }
@@ -610,27 +653,20 @@ fn SmapiVersion(list: ModList) -> Element {
     }
 }
 
-/// Opens the page to get it from in the default browser. For Nexus Mods, that's
-/// the download button for this version, if the user has added their key.
+/// Opens the page to get it from in the default browser.
 #[component]
 fn UpdateLink(update: Update) -> Element {
     let state = use_context::<AppState>();
     let mut opening = use_signal(|| false);
-    let files_page = nexus::files_page(&update);
-    let url = files_page.clone().unwrap_or(update.url.clone());
-
     let version = update.version.clone();
+    let url = nexus::files_page(&update).unwrap_or_else(|| update.url.clone());
+
     let open = move |evt: MouseEvent| {
         // The row behind this selects the mod.
         evt.stop_propagation();
-        // Only macOS passes the site's links on to Sprout so far.
-        if cfg!(not(target_os = "macos")) {
+        if !can_link_to_file(state, &update) {
             return;
         }
-        let (Some(files_page), Ok(Some(key))) = (files_page.clone(), ApiKey::load(&state.data()))
-        else {
-            return;
-        };
         evt.prevent_default();
         if opening() {
             return;
@@ -638,14 +674,8 @@ fn UpdateLink(update: Update) -> Element {
         opening.set(true);
         let update = update.clone();
         spawn(async move {
-            let page = async { Nexus::new(key)?.download_page(&update).await };
-            // The list of files is good enough if this doesn't work.
-            let page = match tokio::time::timeout(Duration::from_secs(5), page).await {
-                Ok(Ok(page)) => page,
-                _ => files_page,
-            };
-            if let Err(e) = webbrowser::open(&page) {
-                state.report([format!("Couldn't open {page}: {e}")]);
+            if let Err(message) = open_page(&state.data(), &update).await {
+                state.report([message]);
             }
             opening.set(false);
         });
@@ -662,8 +692,24 @@ fn UpdateLink(update: Update) -> Element {
     }
 }
 
+/// Whether the button on the page will bring the update back to Sprout.
+fn can_link_to_file(state: AppState, update: &Update) -> bool {
+    // Only macOS passes the site's links on to Sprout so far.
+    cfg!(target_os = "macos")
+        && nexus::mod_id(update).is_some()
+        && matches!(ApiKey::load(&state.data()), Ok(Some(_)))
+}
+
 #[component]
 fn UpdateSummary(list: ModList) -> Element {
+    let state = use_context::<AppState>();
+    if let Some(updating) = list.progress.read().updating.clone() {
+        return rsx! {
+            Updating { list, updating }
+        };
+    }
+    let mut pages = list.nexus_updates();
+    pages.retain(|(_, update)| can_link_to_file(state, update));
     let scan = list.scan.read();
     let updates = list.updates.read();
     let Some(updates) = updates.as_ref() else {
@@ -680,7 +726,53 @@ fn UpdateSummary(list: ModList) -> Element {
         _ => format!("{count} mod updates available"),
     };
     rsx! {
-        p { role: "status", "{summary}" }
+        p { role: "status", class: "truncate", "{summary}" }
+        // A single one has its own link.
+        if pages.len() > 1 {
+            button {
+                class: "btn btn-sm h-9 btn-tint tint-primary",
+                title: "Opens the download pages on Nexus Mods one by one. Press the download button on each, and the next one opens by itself",
+                onclick: move |_| {
+                    if let Some(downloads) = list.downloads.peek().as_ref() {
+                        downloads.update_all(pages.clone());
+                    }
+                },
+                "Update All"
+            }
+        }
+    }
+}
+
+/// Shown while going through the updates.
+#[component]
+fn Updating(list: ModList, updating: downloads::Updating) -> Element {
+    let act = move |action: fn(&Downloads)| {
+        if let Some(downloads) = list.downloads.peek().as_ref() {
+            action(downloads);
+        }
+    };
+    let is_last = updating.position == updating.total;
+    rsx! {
+        p {
+            role: "status",
+            class: "truncate",
+            title: "Press the download button on the page of {updating.name}",
+            "Updating {updating.position} of {updating.total}: "
+            span { class: "font-semibold text-base-content", "{updating.name}" }
+        }
+        if !is_last {
+            button {
+                class: "btn btn-sm h-9 btn-quiet",
+                title: "Open the next page without updating this mod",
+                onclick: move |_| act(Downloads::skip_update),
+                "Skip"
+            }
+        }
+        button {
+            class: "btn btn-sm h-9 btn-quiet",
+            onclick: move |_| act(Downloads::stop_updating),
+            "Stop"
+        }
     }
 }
 

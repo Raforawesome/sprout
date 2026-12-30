@@ -13,7 +13,7 @@
 - **Play** starts the game with SMAPI.
 - **Check for updates** to SMAPI and your mods. Sprout links to the new versions and doesn't install them for you.
 - **Spot problems**, such as mods that need a newer version of SMAPI.
-- **Install from Nexus Mods** with the site's "Mod Manager Download" button (macOS only so far).
+- **Install from Nexus Mods** with the site's "Mod Manager Download" button (macOS only so far). **Update All** goes through your outdated mods: press the button on each page, and the next one opens by itself.
 - **Find mods** in SMAPI's list of known mods, with warnings about broken and abandoned ones.
 - **Import and export** mods as zip files.
 - **Themes**, including two inspired by the game.
