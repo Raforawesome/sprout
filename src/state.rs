@@ -19,6 +19,9 @@ pub const THEMES: [&str; 14] = [
     "stardew night",
 ];
 
+/// Used until the user picks a theme.
+pub const DEFAULT_THEME: &str = "stardew night";
+
 /// State shared by every screen of a window.
 #[derive(Clone, Copy)]
 pub struct AppState {
@@ -63,7 +66,7 @@ impl AppState {
         THEMES
             .into_iter()
             .find(|theme| Some(*theme) == saved.as_deref())
-            .unwrap_or("dark")
+            .unwrap_or(DEFAULT_THEME)
     }
 
     /// The open mod library, or `None` until a game folder is chosen.
