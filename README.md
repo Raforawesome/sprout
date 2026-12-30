@@ -31,6 +31,7 @@
 Good to know:
 
 - Disabled mods are moved out of the game's `Mods` folder and into Sprout's own, so SMAPI doesn't load them. Deleted mods go to the system trash.
+- To update a mod, install the new version over it, from a zip or from Nexus Mods. It stays enabled or disabled and keeps its `config.json`, and the old version goes to the system trash. Other files that the mod saved in its folder go there too.
 - Close the game before changing mods. SMAPI only loads them when the game starts.
 - Steam copies start through Steam on macOS and Linux. On Windows, Sprout starts SMAPI directly, because Steam would start the game without it.
 - Sprout installs and updates SMAPI by downloading its official installer from GitHub, checking it and running it on your game folder. This only happens when you click the button.

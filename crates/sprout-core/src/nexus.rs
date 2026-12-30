@@ -1,6 +1,6 @@
 //! Downloads started by the "Mod Manager Download" button on Nexus Mods.
 
-use crate::{DataDir, Error, Result, error::IoContext};
+use crate::{DataDir, Error, Result, Update, error::IoContext, version::precedence};
 use reqwest::{Client, Response, StatusCode, Url, header::HeaderMap};
 use serde::{Deserialize, de::DeserializeOwned};
 use std::{
@@ -15,8 +15,60 @@ use tempfile::TempDir;
 /// Where users create the key that [`ApiKey`] holds.
 pub const API_KEYS_PAGE: &str = "https://www.nexusmods.com/settings/api-keys";
 
+const SITE: &str = "https://www.nexusmods.com";
 const API: &str = "https://api.nexusmods.com";
 const GAME: &str = "stardewvalley";
+
+/// The page that lists a mod's files, if the update is on Nexus Mods.
+pub fn files_page(update: &Update) -> Option<String> {
+    let id = mod_id(&update.url)?;
+    Some(format!("{SITE}/{GAME}/mods/{id}?tab=files"))
+}
+
+fn mod_id(page: &str) -> Option<u64> {
+    let url = Url::parse(page).ok()?;
+    let host = url.host_str()?;
+    if !matches!(host, "www.nexusmods.com" | "nexusmods.com") {
+        return None;
+    }
+    let path: Vec<_> = url.path().trim_matches('/').split('/').collect();
+    match path[..] {
+        [GAME, "mods", id] => id.parse().ok(),
+        _ => None,
+    }
+}
+
+/// A file listed on a mod's page.
+#[derive(Debug, Deserialize)]
+struct ListedFile {
+    file_id: u64,
+    file_name: String,
+    version: Option<String>,
+    category_name: Option<String>,
+}
+
+/// The file that an update is about, or `None` if that isn't certain. Only
+/// main files are complete: "update" files are patches for an older version.
+fn pick_file<'a>(files: &'a [ListedFile], version: &str) -> Option<&'a ListedFile> {
+    let has_version = |file: &&ListedFile| {
+        let offered = file.version.as_deref().unwrap_or_default();
+        offered.trim() == version.trim()
+            || precedence(version).is_some_and(|v| v.1 && precedence(offered) == Some(v))
+    };
+    let mut matching = files.iter().filter(has_version).filter(|file| {
+        let category = file.category_name.as_deref().unwrap_or_default();
+        category.eq_ignore_ascii_case("main")
+    });
+    let file = matching.next()?;
+    let is_only_one = matching.next().is_none();
+    (is_only_one && is_zip(&file.file_name)).then_some(file)
+}
+
+fn is_zip(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
+}
 
 /// What the website sends when the button is pressed, such as
 /// `nxm://stardewvalley/mods/1915/files/123?key=abc&expires=456`.
@@ -171,6 +223,24 @@ impl Nexus {
         Ok(user.name)
     }
 
+    /// The page with the download button for exactly this update, or the list
+    /// of files if it isn't clear which one it is.
+    pub async fn download_page(&self, update: &Update) -> Result<String> {
+        #[derive(Deserialize)]
+        struct Files {
+            files: Vec<ListedFile>,
+        }
+        let id = mod_id(&update.url).ok_or(Error::NexusLink)?;
+        let path = format!("/v1/games/{GAME}/mods/{id}/files.json");
+        let Files { files } = self.get(&path, &[]).await?;
+        let page = format!("{SITE}/{GAME}/mods/{id}?tab=files");
+        Ok(match pick_file(&files, &update.version) {
+            // The last part makes the site show the button for mod managers.
+            Some(file) => format!("{page}&file_id={}&nmm=1", file.file_id),
+            None => page,
+        })
+    }
+
     /// Downloads a file that [`crate::ModLibrary::import_zip`] can install.
     pub async fn download(&self, link: &DownloadLink) -> Result<Download> {
         #[derive(Deserialize)]
@@ -192,11 +262,9 @@ impl Nexus {
         let name = Path::new(&info.file_name)
             .file_name()
             .ok_or(Error::NexusAnswer)?;
-        let is_zip = Path::new(name)
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"));
-        if !is_zip {
-            return Err(Error::NotAZip(name.display().to_string()));
+        let name = name.display().to_string();
+        if !is_zip(&name) {
+            return Err(Error::NotAZip(name));
         }
 
         let query = match &link.permission {
@@ -392,5 +460,62 @@ mod tests {
         ApiKey::forget(&data).unwrap();
         ApiKey::forget(&data).unwrap();
         assert_eq!(ApiKey::load(&data).unwrap(), None);
+    }
+
+    fn update(url: &str, version: &str) -> Update {
+        Update {
+            version: version.into(),
+            url: url.into(),
+        }
+    }
+
+    #[test]
+    fn finds_the_files_of_nexus_mods_only() {
+        let page = |url| files_page(&update(url, "1.0"));
+        assert_eq!(
+            page("https://www.nexusmods.com/stardewvalley/mods/541").as_deref(),
+            Some("https://www.nexusmods.com/stardewvalley/mods/541?tab=files")
+        );
+        for other in [
+            "https://github.com/a/b/releases",
+            "https://www.nexusmods.com/skyrim/mods/541",
+            "https://nexusmods.com.example.com/stardewvalley/mods/541",
+            "https://www.nexusmods.com/stardewvalley/mods/x",
+        ] {
+            assert_eq!(page(other), None, "{other}");
+        }
+    }
+
+    #[tokio::test]
+    async fn links_to_a_file_only_if_it_is_certain() {
+        let file = |id: u64, name: &str, version: &str, category: &str| {
+            format!(
+                r#"{{"file_id": {id}, "file_name": "{name}", "version": "{version}", "category_name": {category}}}"#
+            )
+        };
+        let old = file(1, "a.zip", "1.0", r#""OLD_VERSION""#);
+        let main = file(2, "a.zip", "2.0", r#""MAIN""#);
+        let patch = file(3, "b.zip", "2.0", r#""UPDATE""#);
+        let archived = file(4, "c.zip", "2.0", "null");
+        let variant = file(5, "d.zip", "2.0.0", r#""MAIN""#);
+        let rar = file(6, "a.rar", "2.0", r#""MAIN""#);
+        let list = "https://www.nexusmods.com/stardewvalley/mods/9?tab=files";
+        let exact = format!("{list}&file_id=2&nmm=1");
+        for (files, expected) in [
+            (vec![&old, &main, &patch, &archived], exact.as_str()),
+            (vec![&main, &variant], list),
+            (vec![&old, &patch], list),
+            (vec![&rar], list),
+            (vec![], list),
+        ] {
+            let files: Vec<_> = files.into_iter().map(String::as_str).collect();
+            let body = format!(r#"{{"files": [{}], "file_updates": []}}"#, files.join(","));
+            let (nexus, _) = serve(move |_, path| match path {
+                "/v1/games/stardewvalley/mods/9/files.json" => (200, body.clone()),
+                _ => (404, String::new()),
+            });
+            let update = update("https://www.nexusmods.com/stardewvalley/mods/9", "2.0.0");
+            assert_eq!(nexus.download_page(&update).await.unwrap(), expected);
+        }
     }
 }

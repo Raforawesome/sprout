@@ -4640,6 +4640,7 @@ dependencies = [
  "rfd",
  "sprout-core",
  "tokio",
+ "webbrowser",
 ]
 
 [[package]]

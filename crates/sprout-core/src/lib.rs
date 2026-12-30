@@ -20,6 +20,7 @@ mod test_server;
 pub mod updates;
 mod version;
 
+pub use archive::{Import, Replacement};
 pub use error::{Error, Result};
 pub use game::GameDir;
 pub use installer::Installer;

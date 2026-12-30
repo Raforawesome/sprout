@@ -122,7 +122,7 @@ fn exported_mods_can_be_imported_again() {
         .unwrap();
 
     let other = Fixture::new();
-    other.library.import_zip(&zip).unwrap();
+    other.library.import_zip(&zip, false).unwrap();
     assert_eq!(other.names(), ["Inner", "Off"]);
     let asset = other.mods().join("Group/inner/assets/a.txt");
     assert_eq!(fs::read_to_string(asset).unwrap(), "hello");
@@ -138,7 +138,7 @@ fn import_is_all_or_nothing() {
         &[("A/manifest.json", &a), ("B/manifest.json", &b)],
     );
 
-    let result = f.library.import_zip(&zip);
+    let result = f.library.import_zip(&zip, false);
     assert!(matches!(result, Err(Error::AlreadyInstalled(name)) if name == "B"));
     assert_eq!(f.names(), ["Existing"]);
     assert_eq!(fs::read_dir(f.mods()).unwrap().count(), 0, "no leftovers");
@@ -148,18 +148,18 @@ fn import_is_all_or_nothing() {
 fn import_handles_unwrapped_and_unrelated_zips() {
     let f = Fixture::new();
     let solo = f.zip("Solo.zip", &[("manifest.json", &manifest("Solo"))]);
-    f.library.import_zip(&solo).unwrap();
+    f.library.import_zip(&solo, false).unwrap();
     assert!(f.mods().join("Solo/manifest.json").exists());
 
     let photos = f.zip("photos.zip", &[("cat.png", "meow")]);
-    let result = f.library.import_zip(&photos);
+    let result = f.library.import_zip(&photos, false);
     assert!(matches!(result, Err(Error::NoModsInArchive(_))));
 
     let escape = f.zip(
         "bad.zip",
         &[("../../evil/manifest.json", &manifest("Evil"))],
     );
-    assert!(f.library.import_zip(&escape).is_err());
+    assert!(f.library.import_zip(&escape, false).is_err());
     assert!(!f.tmp.path().join("evil").exists());
     assert_eq!(f.names(), ["Solo"]);
 }

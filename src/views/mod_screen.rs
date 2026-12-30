@@ -2,11 +2,42 @@ use crate::{AppState, components::TitleHeader, launch_config, links, views::Down
 use dioxus::{desktop::window, prelude::*};
 use rfd::AsyncFileDialog;
 use sprout_core::{
-    Error, GameDir, Installer, ModId, ModLibrary, Result, Scan, Update, Updates,
-    nexus::{ApiKey, Download, DownloadLink, Nexus},
+    Error, GameDir, Import, Installer, ModId, ModLibrary, Replacement, Result, Scan, Update,
+    Updates,
+    nexus::{self, ApiKey, Download, DownloadLink, Nexus},
     updates,
 };
-use std::{collections::HashSet, time::Duration};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+    time::Duration,
+};
+
+/// A zip with mods.
+#[derive(Clone)]
+enum Source {
+    File(PathBuf),
+    /// Shared, because the file is deleted along with this.
+    Download(Arc<Download>),
+}
+
+impl Source {
+    fn path(&self) -> &Path {
+        match self {
+            Self::File(path) => path,
+            Self::Download(download) => download.path(),
+        }
+    }
+}
+
+/// A zip that would replace mods with versions that aren't newer.
+#[derive(Clone)]
+struct Question {
+    source: Source,
+    replacements: Rc<[Replacement]>,
+}
 
 /// The mods on screen and what's happening to them.
 #[derive(Clone, Copy, PartialEq)]
@@ -17,6 +48,8 @@ struct ModList {
     updates: Signal<Option<Updates>>,
     checking: Signal<bool>,
     installing_smapi: Signal<bool>,
+    /// Asked one at a time.
+    questions: Signal<Vec<Question>>,
 }
 
 impl ModList {
@@ -121,28 +154,36 @@ impl ModList {
         self.selected.write().extend(moved.map(|(new, _)| new));
     }
 
-    /// Downloads and installs a mod from Nexus Mods, and leaves it selected.
-    async fn install_link(mut self, state: AppState, link: &str) {
+    /// Installs mods and leaves only them selected. Asks before replacing any
+    /// with a version that isn't newer, unless `allow_older` is set.
+    async fn import(mut self, state: AppState, source: Source, allow_older: bool) {
+        let zip = source.clone();
+        let done = self
+            .run(state, move |library| {
+                vec![library.import_zip(zip.path(), allow_older)]
+            })
+            .await;
+        match done.into_iter().next() {
+            Some(Import::Done(ids)) => self.selected.set(ids.into_iter().collect()),
+            Some(Import::NotNewer(replacements)) => self.questions.write().push(Question {
+                source,
+                replacements: replacements.into(),
+            }),
+            None => {}
+        }
+    }
+
+    /// Downloads and installs a mod from Nexus Mods.
+    async fn install_link(self, state: AppState, link: &str) {
         state.set_downloading(true);
         let download = download(state, link).await;
         state.set_downloading(false);
-        let download = match download {
-            Ok(download) => download,
-            Err(e) => return state.report([e.to_string()]),
-        };
-
-        let ids = |list: Self| -> HashSet<ModId> {
-            let scan = list.scan.peek();
-            scan.mods.iter().map(|m| m.id.clone()).collect()
-        };
-        let before = ids(self);
-        self.run(state, move |library| {
-            vec![library.import_zip(download.path())]
-        })
-        .await;
-        let installed: HashSet<_> = ids(self).difference(&before).cloned().collect();
-        if !installed.is_empty() {
-            self.selected.set(installed);
+        match download {
+            Ok(download) => {
+                let source = Source::Download(Arc::new(download));
+                self.import(state, source, false).await;
+            }
+            Err(e) => state.report([e.to_string()]),
         }
     }
 }
@@ -170,6 +211,7 @@ pub fn ModScreen() -> Element {
         updates: use_signal(|| None),
         checking: use_signal(|| false),
         installing_smapi: use_signal(|| false),
+        questions: use_signal(Vec::new),
     };
     use_hook(|| list.rescan(state));
     use_future(move || async move {
@@ -193,6 +235,7 @@ pub fn ModScreen() -> Element {
             SmapiVersion { list }
             PlayButton {}
         }
+        ConfirmReplace { list }
     }
 }
 
@@ -210,8 +253,8 @@ fn Toolbar(list: ModList) -> Element {
             .pick_file()
             .await;
         let Some(file) = picked else { return };
-        list.run(state, move |library| vec![library.import_zip(file.path())])
-            .await;
+        let source = Source::File(file.path().to_path_buf());
+        list.import(state, source, false).await;
     };
 
     rsx! {
@@ -422,6 +465,59 @@ fn ConfirmDelete(
     }
 }
 
+/// Asks about the first zip that needs it.
+#[component]
+fn ConfirmReplace(list: ModList) -> Element {
+    let state = use_context::<AppState>();
+    let mut questions = list.questions;
+    let Some(question) = questions.read().first().cloned() else {
+        return rsx! {};
+    };
+    let source = question.source.clone();
+    rsx! {
+        div {
+            class: "modal modal-open",
+            role: "dialog",
+            div {
+                class: "modal-box",
+                p { class: "font-semibold text-lg", "Replace with a version that isn't newer?" }
+                ul {
+                    class: "my-4 max-h-60 overflow-y-auto list-disc list-inside",
+                    for mod_ in question.replacements.iter() {
+                        li {
+                            if mod_.installed == mod_.incoming {
+                                "{mod_.name} {mod_.installed} is already installed"
+                            } else {
+                                "{mod_.name}: {mod_.installed} is installed, this is {mod_.incoming}"
+                            }
+                        }
+                    }
+                }
+                p { class: "text-sm text-base-content/70", "The installed version goes to the trash." }
+                div {
+                    class: "modal-action",
+                    button {
+                        class: "btn",
+                        onclick: move |_| {
+                            questions.write().remove(0);
+                        },
+                        "Cancel"
+                    }
+                    button {
+                        class: "btn btn-primary",
+                        disabled: state.is_busy(),
+                        onclick: move |_| {
+                            questions.write().remove(0);
+                            list.import(state, source.clone(), true)
+                        },
+                        "Replace"
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[component]
 fn SmapiVersion(list: ModList) -> Element {
     let state = use_context::<AppState>();
@@ -477,17 +573,54 @@ fn SmapiVersion(list: ModList) -> Element {
     }
 }
 
-/// Opens the page to get it from in the default browser.
+/// Opens the page to get it from in the default browser. For Nexus Mods, that's
+/// the download button for this version, if the user has added their key.
 #[component]
 fn UpdateLink(update: Update) -> Element {
+    let state = use_context::<AppState>();
+    let mut opening = use_signal(|| false);
+    let files_page = nexus::files_page(&update);
+    let url = files_page.clone().unwrap_or(update.url.clone());
+
+    let version = update.version.clone();
+    let open = move |evt: MouseEvent| {
+        // The row behind this selects the mod.
+        evt.stop_propagation();
+        // Only macOS passes the site's links on to Sprout so far.
+        if cfg!(not(target_os = "macos")) {
+            return;
+        }
+        let (Some(files_page), Ok(Some(key))) = (files_page.clone(), ApiKey::load(&state.data()))
+        else {
+            return;
+        };
+        evt.prevent_default();
+        if opening() {
+            return;
+        }
+        opening.set(true);
+        let update = update.clone();
+        spawn(async move {
+            let page = async { Nexus::new(key)?.download_page(&update).await };
+            // The list of files is good enough if this doesn't work.
+            let page = match tokio::time::timeout(Duration::from_secs(5), page).await {
+                Ok(Ok(page)) => page,
+                _ => files_page,
+            };
+            if let Err(e) = webbrowser::open(&page) {
+                state.report([format!("Couldn't open {page}: {e}")]);
+            }
+            opening.set(false);
+        });
+    };
+
     rsx! {
         a {
             class: "badge badge-sm badge-info font-semibold whitespace-nowrap hover:underline",
-            href: "{update.url}",
-            title: "Get version {update.version} from {update.url}",
-            // The row behind this selects the mod.
-            onclick: |evt| evt.stop_propagation(),
-            "{update.version} ↗"
+            href: "{url}",
+            title: "Get version {version} from {url}",
+            onclick: open,
+            "{version} ↗"
         }
     }
 }

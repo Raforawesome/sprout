@@ -1,7 +1,7 @@
 use crate::{
     DataDir, Error, GameDir, Manifest, Result, Smapi,
     error::IoContext,
-    fs_util::{is_taken, move_dir},
+    fs_util::{is_taken, move_dir, move_to_trash},
 };
 use std::{
     fs,
@@ -21,8 +21,8 @@ pub enum Location {
 /// mean a different mod when the list changes.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ModId {
-    location: Location,
-    relative: PathBuf,
+    pub(crate) location: Location,
+    pub(crate) relative: PathBuf,
 }
 
 impl ModId {
@@ -87,7 +87,7 @@ impl ModLibrary {
         self.root(id.location).join(&id.relative)
     }
 
-    fn root(&self, location: Location) -> &Path {
+    pub(crate) fn root(&self, location: Location) -> &Path {
         match location {
             Location::Enabled => &self.mods_dir,
             Location::Disabled => &self.disabled_dir,
@@ -137,17 +137,7 @@ impl ModLibrary {
 
     /// Moves a mod to the system trash, so it can be recovered.
     pub fn trash(&self, id: &ModId) -> Result<()> {
-        self.remove_with(id, |path| {
-            #[allow(unused_mut)]
-            let mut context = trash::TrashContext::new();
-            #[cfg(target_os = "macos")]
-            {
-                // The default asks for permission to control Finder.
-                use trash::macos::{DeleteMethod, TrashContextExtMacos};
-                context.set_delete_method(DeleteMethod::NsFileManager);
-            }
-            context.delete(path)
-        })
+        self.remove_with(id, move_to_trash)
     }
 
     fn remove_with(
