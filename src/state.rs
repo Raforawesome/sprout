@@ -29,7 +29,8 @@ pub struct AppState {
     settings: Signal<Settings>,
     game: Signal<Option<GameDir>>,
     library: Signal<Option<ModLibrary>>,
-    busy: Signal<bool>,
+    /// How many tasks are changing files.
+    busy: Signal<usize>,
     downloading: Signal<bool>,
     messages: Signal<Vec<String>>,
 }
@@ -47,7 +48,7 @@ impl AppState {
             settings: Signal::new(settings),
             game: Signal::new(None),
             library: Signal::new(None),
-            busy: Signal::new(false),
+            busy: Signal::new(0),
             downloading: Signal::new(false),
             messages: Signal::new(messages),
         })
@@ -79,13 +80,18 @@ impl AppState {
         self.game.cloned()
     }
 
-    /// Whether mod files are being changed.
+    /// Whether files in the game or mod folders are being changed.
     pub fn is_busy(&self) -> bool {
-        (self.busy)()
+        (self.busy)() > 0
     }
 
-    pub fn set_busy(mut self, busy: bool) {
-        self.busy.set(busy);
+    /// Every call needs a matching [`Self::end_work`].
+    pub fn begin_work(mut self) {
+        *self.busy.write() += 1;
+    }
+
+    pub fn end_work(mut self) {
+        *self.busy.write() -= 1;
     }
 
     /// Whether a mod is being downloaded.

@@ -72,12 +72,15 @@ pub struct ModLibrary {
 
 impl ModLibrary {
     pub fn open(game: &GameDir, data: &DataDir) -> Result<Self> {
-        let disabled_dir = data.disabled_mods_dir();
-        fs::create_dir_all(&disabled_dir).context("create", &disabled_dir)?;
-        Ok(Self {
+        let library = Self {
             mods_dir: game.mods_dir(),
-            disabled_dir,
-        })
+            disabled_dir: data.disabled_mods_dir(),
+        };
+        // The game only comes with a `Mods` folder once SMAPI is installed.
+        for dir in [&library.mods_dir, &library.disabled_dir] {
+            fs::create_dir_all(dir).context("create", dir)?;
+        }
+        Ok(library)
     }
 
     pub fn path_of(&self, id: &ModId) -> PathBuf {

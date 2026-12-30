@@ -36,15 +36,13 @@ pub fn TitleHeader(sub_title: String) -> Element {
 
             div {
                 class: "mx-2",
-                class: if !settings.opened_settings { "tooltip tooltip-open tooltip-bottom tooltip-primary" },
-                "data-tip": "Click me for settings",
                 button {
                     class: "block cursor-pointer transition-transform hover:scale-110 active:scale-95",
                     title: "Settings",
                     "aria-label": "Settings",
                     // The header behind this drags the window.
                     onmousedown: |evt| evt.stop_propagation(),
-                    onclick: move |_| open_settings(state),
+                    onclick: |_| open_settings(),
                     img { class: "sprout-icon h-15", src: asset!("public/sprout@1x-opt.webp") }
                 }
             }
@@ -62,7 +60,7 @@ pub fn TitleHeader(sub_title: String) -> Element {
                 "aria-label": "Settings",
                 // The header behind this drags the window.
                 onmousedown: |evt| evt.stop_propagation(),
-                onclick: move |_| open_settings(state),
+                onclick: |_| open_settings(),
                 span { class: "material-symbols-outlined", "aria-hidden": true, "settings" }
             }
         }
@@ -73,11 +71,8 @@ pub fn TitleHeader(sub_title: String) -> Element {
     }
 }
 
-fn open_settings(state: AppState) {
+fn open_settings() {
     eval("document.getElementById('settings_modal').showModal()");
-    if !state.settings().opened_settings {
-        state.update_settings(|s| s.opened_settings = true);
-    }
 }
 
 #[component]

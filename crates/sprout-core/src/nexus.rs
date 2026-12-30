@@ -268,41 +268,16 @@ fn network(error: reqwest::Error) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{
-        io::{BufRead, BufReader},
-        net::TcpListener,
-        sync::{Arc, Mutex},
-        thread,
-    };
+    use crate::test_server;
+    use std::sync::{Arc, Mutex};
 
     const LINK: &str = "nxm://stardewvalley/mods/1915/files/42?key=a%2Bb&expires=99&user_id=7";
 
-    /// Answers requests with `answer(path)`, and records what was asked.
     fn serve(
         answer: impl Fn(&str, &str) -> (u16, String) + Send + 'static,
     ) -> (Nexus, Arc<Mutex<Vec<String>>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = format!("http://{}", listener.local_addr().unwrap());
-        let requests = Arc::new(Mutex::new(Vec::new()));
-        let nexus = Nexus::with_api(address.clone(), ApiKey::new(" secret\n")).unwrap();
-
-        let log = requests.clone();
-        thread::spawn(move || {
-            for stream in listener.incoming() {
-                let mut stream = stream.unwrap();
-                let lines = BufReader::new(&stream).lines().map(|line| line.unwrap());
-                let request: Vec<_> = lines.take_while(|line| !line.is_empty()).collect();
-                let path = request[0].split(' ').nth(1).unwrap();
-                let (status, body) = answer(&address, path);
-                log.lock().unwrap().push(request.join("\n").to_lowercase());
-                write!(
-                    stream,
-                    "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                )
-                .unwrap();
-            }
-        });
+        let (address, requests) = test_server::serve(answer);
+        let nexus = Nexus::with_api(address, ApiKey::new(" secret\n")).unwrap();
         (nexus, requests)
     }
 
