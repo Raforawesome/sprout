@@ -16,6 +16,18 @@ pub(crate) fn is_taken(path: &Path) -> bool {
     path.symlink_metadata().is_ok()
 }
 
+pub(crate) fn move_to_trash(path: &Path) -> std::result::Result<(), trash::Error> {
+    #[allow(unused_mut)]
+    let mut context = trash::TrashContext::new();
+    #[cfg(target_os = "macos")]
+    {
+        // The default asks for permission to control Finder.
+        use trash::macos::{DeleteMethod, TrashContextExtMacos};
+        context.set_delete_method(DeleteMethod::NsFileManager);
+    }
+    context.delete(path)
+}
+
 /// Moves a folder without ever replacing something, including between drives.
 pub(crate) fn move_dir(from: &Path, to: &Path) -> Result<()> {
     if is_taken(to) {

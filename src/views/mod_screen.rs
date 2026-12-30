@@ -1,12 +1,49 @@
-use crate::{AppState, components::TitleHeader, launch_config, links, views::DownloadWindow};
-use dioxus::{desktop::window, prelude::*};
+use crate::{
+    AppState,
+    components::TitleHeader,
+    downloads::{self, Downloads, Event, Progress, open_page},
+    launch_config,
+    views::DownloadWindow,
+};
+use dioxus::{desktop::window, document::eval, prelude::*};
 use rfd::AsyncFileDialog;
 use sprout_core::{
-    Error, GameDir, Installer, ModId, ModLibrary, Result, Scan, Update, Updates,
-    nexus::{ApiKey, Download, DownloadLink, Nexus},
+    Error, GameDir, Import, Installer, ModId, ModLibrary, Replacement, Result, Scan, Update,
+    Updates,
+    nexus::{self, ApiKey, Download},
     updates,
 };
-use std::{collections::HashSet, time::Duration};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+    time::Duration,
+};
+
+/// A zip with mods.
+#[derive(Clone)]
+enum Source {
+    File(PathBuf),
+    /// Shared, because the file is deleted along with this.
+    Download(Arc<Download>),
+}
+
+impl Source {
+    fn path(&self) -> &Path {
+        match self {
+            Self::File(path) => path,
+            Self::Download(download) => download.path(),
+        }
+    }
+}
+
+/// A zip that would replace mods with versions that aren't newer.
+#[derive(Clone)]
+struct Question {
+    source: Source,
+    replacements: Rc<[Replacement]>,
+}
 
 /// The mods on screen and what's happening to them.
 #[derive(Clone, Copy, PartialEq)]
@@ -17,6 +54,10 @@ struct ModList {
     updates: Signal<Option<Updates>>,
     checking: Signal<bool>,
     installing_smapi: Signal<bool>,
+    downloads: Signal<Option<Rc<Downloads>>>,
+    progress: Signal<Progress>,
+    /// Asked one at a time.
+    questions: Signal<Vec<Question>>,
 }
 
 impl ModList {
@@ -25,6 +66,15 @@ impl ModList {
         if !selected.remove(id) {
             selected.insert(id.clone());
         }
+    }
+
+    fn select_all(mut self) {
+        let ids = self.scan.read().mods.iter().map(|m| m.id.clone()).collect();
+        self.selected.set(ids);
+    }
+
+    fn select_none(mut self) {
+        self.selected.write().clear();
     }
 
     /// The selected mods, in the order they're listed.
@@ -121,37 +171,87 @@ impl ModList {
         self.selected.write().extend(moved.map(|(new, _)| new));
     }
 
-    /// Downloads and installs a mod from Nexus Mods, and leaves it selected.
-    async fn install_link(mut self, state: AppState, link: &str) {
-        state.set_downloading(true);
-        let download = download(state, link).await;
-        state.set_downloading(false);
-        let download = match download {
-            Ok(download) => download,
-            Err(e) => return state.report([e.to_string()]),
-        };
-
-        let ids = |list: Self| -> HashSet<ModId> {
-            let scan = list.scan.peek();
-            scan.mods.iter().map(|m| m.id.clone()).collect()
-        };
-        let before = ids(self);
-        self.run(state, move |library| {
-            vec![library.import_zip(download.path())]
-        })
-        .await;
-        let installed: HashSet<_> = ids(self).difference(&before).cloned().collect();
-        if !installed.is_empty() {
-            self.selected.set(installed);
+    /// Installs mods and leaves only them selected. Asks before replacing any
+    /// with a version that isn't newer, unless `allow_older` is set.
+    async fn import(self, state: AppState, source: Source, allow_older: bool) {
+        let zip = source.clone();
+        let done = self
+            .run(state, move |library| {
+                vec![library.import_zip(zip.path(), allow_older)]
+            })
+            .await;
+        for import in done {
+            self.show_import(import, source.clone());
         }
+    }
+
+    fn show_import(mut self, import: Import, source: Source) {
+        match import {
+            Import::Done(ids) => self.selected.set(ids.into_iter().collect()),
+            Import::NotNewer(replacements) => self.questions.write().push(Question {
+                source,
+                replacements: replacements.into(),
+            }),
+        }
+    }
+
+    /// Shows what the downloads are doing.
+    fn show_download(mut self, state: AppState, event: Event) {
+        match event {
+            Event::Progress => {
+                let progress = self.downloads.peek().as_ref().map(|d| d.progress());
+                let progress = progress.unwrap_or_default();
+                state.set_downloading(progress.is_active);
+                self.progress.set(progress);
+            }
+            Event::InstallStarted => state.begin_work(),
+            Event::InstallFinished(result, download) => {
+                self.rescan(state);
+                state.end_work();
+                match result {
+                    Ok(import) => self.show_import(import, Source::Download(download)),
+                    Err(e) => state.report([e.to_string()]),
+                }
+            }
+            Event::Failed(message) => state.report([message]),
+        }
+    }
+
+    /// Updates that Sprout can take the user through, one for each page.
+    fn nexus_updates(&self) -> Vec<(String, Update)> {
+        let updates = self.updates.read();
+        let Some(updates) = updates.as_ref() else {
+            return vec![];
+        };
+        let mut pages = HashSet::new();
+        let scan = self.scan.read();
+        let found = scan.mods.iter().filter_map(|m| {
+            let update = updates.for_mod(&m.manifest)?;
+            let is_new = pages.insert(nexus::mod_id(update)?);
+            is_new.then(|| (m.manifest.name.clone(), update.clone()))
+        });
+        found.collect()
     }
 }
 
-async fn download(state: AppState, link: &str) -> Result<Download> {
-    let link = DownloadLink::parse(link)?;
-    let key = ApiKey::load(&state.data())?.ok_or(Error::NexusKeyMissing)?;
-    Nexus::new(key)?.download(&link).await
-}
+/// Tells which selection shortcut was pressed: Cmd+A or Ctrl+A for "all", and
+/// Escape for "none". Text fields and dialogs keep these keys to themselves.
+const SELECTION_KEYS: &str = r#"
+    document.removeEventListener("keydown", window.selectionKeys);
+    window.selectionKeys = event => {
+        const inField = event.target.closest("input, textarea");
+        if (inField || document.querySelector("dialog[open], .modal-open")) return;
+        const command = event.metaKey || event.ctrlKey;
+        if (command && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "a") {
+            event.preventDefault();
+            dioxus.send("all");
+        } else if (event.key === "Escape") {
+            dioxus.send("none");
+        }
+    };
+    document.addEventListener("keydown", window.selectionKeys);
+    await new Promise(() => {});
+"#;
 
 async fn install_smapi(game: GameDir, library: ModLibrary) -> Result<()> {
     let installer = Installer::download(&game).await?;
@@ -170,11 +270,29 @@ pub fn ModScreen() -> Element {
         updates: use_signal(|| None),
         checking: use_signal(|| false),
         installing_smapi: use_signal(|| false),
+        downloads: use_signal(|| None),
+        progress: use_signal(Progress::default),
+        questions: use_signal(Vec::new),
     };
     use_hook(|| list.rescan(state));
     use_future(move || async move {
-        loop {
-            list.install_link(state, &links::next().await).await;
+        let mut keys = eval(SELECTION_KEYS);
+        while let Ok(key) = keys.recv::<String>().await {
+            match key.as_str() {
+                "all" => list.select_all(),
+                _ => list.select_none(),
+            }
+        }
+    });
+    use_future(move || async move {
+        let Some(library) = state.library() else {
+            return;
+        };
+        let (downloads, mut events) = Downloads::start(state.data(), library);
+        let mut current = list.downloads;
+        current.set(Some(Rc::new(downloads)));
+        while let Some(event) = events.recv().await {
+            list.show_download(state, event);
         }
     });
 
@@ -193,6 +311,7 @@ pub fn ModScreen() -> Element {
             SmapiVersion { list }
             PlayButton {}
         }
+        ConfirmReplace { list }
     }
 }
 
@@ -202,6 +321,7 @@ fn Toolbar(list: ModList) -> Element {
     let state = use_context::<AppState>();
     let busy = state.is_busy();
     let downloading = state.is_downloading();
+    let waiting = list.progress.read().waiting;
     let checking = (list.checking)();
 
     let import = move |_| async move {
@@ -210,8 +330,8 @@ fn Toolbar(list: ModList) -> Element {
             .pick_file()
             .await;
         let Some(file) = picked else { return };
-        list.run(state, move |library| vec![library.import_zip(file.path())])
-            .await;
+        let source = Source::File(file.path().to_path_buf());
+        list.import(state, source, false).await;
     };
 
     rsx! {
@@ -250,11 +370,14 @@ fn Toolbar(list: ModList) -> Element {
                 p {
                     class: "text-sm text-base-content/60 whitespace-nowrap",
                     role: "status",
-                    "Downloading from Nexus Mods"
+                    "Downloading"
+                    if waiting > 0 {
+                        ", {waiting} waiting"
+                    }
                 }
             }
             div {
-                class: "flex-1 text-right text-sm text-base-content/60",
+                class: "flex-1 min-w-0 flex flex-row items-center justify-end gap-2 text-sm text-base-content/60",
                 UpdateSummary { list }
             }
         }
@@ -422,6 +545,59 @@ fn ConfirmDelete(
     }
 }
 
+/// Asks about the first zip that needs it.
+#[component]
+fn ConfirmReplace(list: ModList) -> Element {
+    let state = use_context::<AppState>();
+    let mut questions = list.questions;
+    let Some(question) = questions.read().first().cloned() else {
+        return rsx! {};
+    };
+    let source = question.source.clone();
+    rsx! {
+        div {
+            class: "modal modal-open",
+            role: "dialog",
+            div {
+                class: "modal-box",
+                p { class: "font-semibold text-lg", "Replace with a version that isn't newer?" }
+                ul {
+                    class: "my-4 max-h-60 overflow-y-auto list-disc list-inside",
+                    for mod_ in question.replacements.iter() {
+                        li {
+                            if mod_.installed == mod_.incoming {
+                                "{mod_.name} {mod_.installed} is already installed"
+                            } else {
+                                "{mod_.name}: {mod_.installed} is installed, this is {mod_.incoming}"
+                            }
+                        }
+                    }
+                }
+                p { class: "text-sm text-base-content/70", "The installed version goes to the trash." }
+                div {
+                    class: "modal-action",
+                    button {
+                        class: "btn",
+                        onclick: move |_| {
+                            questions.write().remove(0);
+                        },
+                        "Cancel"
+                    }
+                    button {
+                        class: "btn btn-primary",
+                        disabled: state.is_busy(),
+                        onclick: move |_| {
+                            questions.write().remove(0);
+                            list.import(state, source.clone(), true)
+                        },
+                        "Replace"
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[component]
 fn SmapiVersion(list: ModList) -> Element {
     let state = use_context::<AppState>();
@@ -480,20 +656,60 @@ fn SmapiVersion(list: ModList) -> Element {
 /// Opens the page to get it from in the default browser.
 #[component]
 fn UpdateLink(update: Update) -> Element {
+    let state = use_context::<AppState>();
+    let mut opening = use_signal(|| false);
+    let version = update.version.clone();
+    let url = nexus::files_page(&update).unwrap_or_else(|| update.url.clone());
+
+    let open = move |evt: MouseEvent| {
+        // The row behind this selects the mod.
+        evt.stop_propagation();
+        if !can_link_to_file(state, &update) {
+            return;
+        }
+        evt.prevent_default();
+        if opening() {
+            return;
+        }
+        opening.set(true);
+        let update = update.clone();
+        spawn(async move {
+            if let Err(message) = open_page(&state.data(), &update).await {
+                state.report([message]);
+            }
+            opening.set(false);
+        });
+    };
+
     rsx! {
         a {
             class: "badge badge-sm badge-info font-semibold whitespace-nowrap hover:underline",
-            href: "{update.url}",
-            title: "Get version {update.version} from {update.url}",
-            // The row behind this selects the mod.
-            onclick: |evt| evt.stop_propagation(),
-            "{update.version} ↗"
+            href: "{url}",
+            title: "Get version {version} from {url}",
+            onclick: open,
+            "{version} ↗"
         }
     }
 }
 
+/// Whether the button on the page will bring the update back to Sprout.
+fn can_link_to_file(state: AppState, update: &Update) -> bool {
+    // Only macOS passes the site's links on to Sprout so far.
+    cfg!(target_os = "macos")
+        && nexus::mod_id(update).is_some()
+        && matches!(ApiKey::load(&state.data()), Ok(Some(_)))
+}
+
 #[component]
 fn UpdateSummary(list: ModList) -> Element {
+    let state = use_context::<AppState>();
+    if let Some(updating) = list.progress.read().updating.clone() {
+        return rsx! {
+            Updating { list, updating }
+        };
+    }
+    let mut pages = list.nexus_updates();
+    pages.retain(|(_, update)| can_link_to_file(state, update));
     let scan = list.scan.read();
     let updates = list.updates.read();
     let Some(updates) = updates.as_ref() else {
@@ -510,7 +726,53 @@ fn UpdateSummary(list: ModList) -> Element {
         _ => format!("{count} mod updates available"),
     };
     rsx! {
-        p { role: "status", "{summary}" }
+        p { role: "status", class: "truncate", "{summary}" }
+        // A single one has its own link.
+        if pages.len() > 1 {
+            button {
+                class: "btn btn-sm h-9 btn-tint tint-primary",
+                title: "Opens the download pages on Nexus Mods one by one. Press the download button on each, and the next one opens by itself",
+                onclick: move |_| {
+                    if let Some(downloads) = list.downloads.peek().as_ref() {
+                        downloads.update_all(pages.clone());
+                    }
+                },
+                "Update All"
+            }
+        }
+    }
+}
+
+/// Shown while going through the updates.
+#[component]
+fn Updating(list: ModList, updating: downloads::Updating) -> Element {
+    let act = move |action: fn(&Downloads)| {
+        if let Some(downloads) = list.downloads.peek().as_ref() {
+            action(downloads);
+        }
+    };
+    let is_last = updating.position == updating.total;
+    rsx! {
+        p {
+            role: "status",
+            class: "truncate",
+            title: "Press the download button on the page of {updating.name}",
+            "Updating {updating.position} of {updating.total}: "
+            span { class: "font-semibold text-base-content", "{updating.name}" }
+        }
+        if !is_last {
+            button {
+                class: "btn btn-sm h-9 btn-quiet",
+                title: "Open the next page without updating this mod",
+                onclick: move |_| act(Downloads::skip_update),
+                "Skip"
+            }
+        }
+        button {
+            class: "btn btn-sm h-9 btn-quiet",
+            onclick: move |_| act(Downloads::stop_updating),
+            "Stop"
+        }
     }
 }
 
@@ -566,7 +828,23 @@ fn ModTable(list: ModList) -> Element {
                 "aria-selected": selected.contains(&m.id),
                 onclick: move |_| list.toggle(&id),
 
-                th { class: "w-1 text-xs text-base-content/60", "{i + 1}" }
+                td {
+                    class: "w-1",
+                    button {
+                        class: "tick",
+                        role: "checkbox",
+                        "aria-checked": selected.contains(&m.id),
+                        "aria-label": "Select {m.manifest.name}",
+                        onclick: {
+                            let id = m.id.clone();
+                            move |evt: MouseEvent| {
+                                // The row behind this does the same.
+                                evt.stop_propagation();
+                                list.toggle(&id);
+                            }
+                        },
+                    }
+                }
                 td {
                     class: if m.is_enabled() { "text-base-content" } else { "text-base-content/70" },
                     "{m.manifest.name}"
@@ -619,7 +897,10 @@ fn ModTable(list: ModList) -> Element {
                 thead {
                     tr {
                         class: "sticky top-0 z-1 bg-base-300",
-                        th {} // line numbers
+                        th {
+                            class: "w-1",
+                            SelectAll { list }
+                        }
                         th { "Name" }
                         th { "Version" }
                         th { "Min SMAPI" }
@@ -628,6 +909,35 @@ fn ModTable(list: ModList) -> Element {
                 }
                 tbody { {rows} }
             }
+        }
+    }
+}
+
+#[component]
+fn SelectAll(list: ModList) -> Element {
+    let total = list.scan.read().mods.len();
+    let count = list.selected.read().len();
+    if total == 0 {
+        return rsx! {};
+    }
+    let (state, action) = match count {
+        0 => ("false", "Select all"),
+        _ if count == total => ("true", "Clear selection"),
+        _ => ("mixed", "Select all"),
+    };
+    let shortcut = match (count == total, cfg!(target_os = "macos")) {
+        (true, _) => "Esc",
+        (false, true) => "⌘A",
+        (false, false) => "Ctrl+A",
+    };
+    rsx! {
+        button {
+            class: "tick",
+            role: "checkbox",
+            "aria-checked": state,
+            "aria-label": "Select all mods",
+            title: "{action} ({shortcut})",
+            onclick: move |_| if count == total { list.select_none() } else { list.select_all() },
         }
     }
 }

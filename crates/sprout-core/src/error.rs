@@ -36,8 +36,16 @@ pub enum Error {
     NoDataDir,
     #[error("{} already exists, so nothing was changed", .0.display())]
     AlreadyExists(PathBuf),
-    #[error("\"{0}\" is already installed. Delete it first to replace it")]
+    #[error(
+        "There's already another mod in a folder named \"{0}\". Delete it first to install this one"
+    )]
     AlreadyInstalled(String),
+    #[error(
+        "\"{0}\" is installed more than once. Delete the copies you don't need, then try again"
+    )]
+    SeveralInstalled(String),
+    #[error("That zip has several versions of \"{0}\". Install the one you want by hand")]
+    SeveralInArchive(String),
     #[error("{} doesn't contain any SMAPI mods", .0.display())]
     NoModsInArchive(PathBuf),
     #[error("Zip error in {}: {source}", path.display())]
