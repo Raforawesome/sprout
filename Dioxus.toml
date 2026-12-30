@@ -14,6 +14,8 @@ icon = [
     "public/icon.icns",
     "public/icon.ico",
 ]
+# The licenses have to come with the app.
+resources = ["LICENSE", "THIRD_PARTY_LICENSES.txt"]
 
 [bundle.macos]
 # `dx bundle` ignores `url_schemes` below, so this file lists them again.

@@ -52,6 +52,15 @@ cargo test --workspace                                    # run the tests
 cargo test -p sprout-core -- --ignored real_service       # try the real update service
 cargo test -p sprout-core -- --ignored real_installer     # install the real SMAPI in a fake game
 dx bundle --desktop --release --package-types macos       # build the app bundle
+
+# list the licenses again after changing dependencies
+cargo about generate --locked --fail -c packaging/about.toml -o THIRD_PARTY_LICENSES.txt packaging/third-party.hbs
 ```
 
-Bundling needs the Dioxus CLI (`cargo install dioxus-cli`). Use `--package-types deb` on Linux.
+Bundling needs the Dioxus CLI (`cargo install dioxus-cli`). Use `--package-types deb` on Linux. Listing the licenses needs `cargo install cargo-about --version 0.9.3 --features cli`.
+
+## License
+
+Sprout is free software under the [GNU General Public License](LICENSE), version 3 or any later version. You can use, change and share it, and if you share a changed version, you have to share its source code under the same license.
+
+[THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) has the licenses of the libraries, fonts and styles that Sprout uses.

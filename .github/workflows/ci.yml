@@ -33,3 +33,19 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+
+  licenses:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+
+      # Fails if a dependency's license isn't allowed, or if the list is out of date.
+      - name: Check the licenses of dependencies
+        run: |
+          cargo about generate --locked --fail -c packaging/about.toml \
+            -o THIRD_PARTY_LICENSES.txt packaging/third-party.hbs
+          git diff --exit-code --stat
