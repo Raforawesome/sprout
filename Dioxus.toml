@@ -19,6 +19,9 @@ icon = [
 # `dx bundle` ignores `url_schemes` below, so this file lists them again.
 info_plist_path = "packaging/Info.plist"
 
+[bundle.windows.nsis]
+installer_hooks = "packaging/uninstall.nsh"
+
 [macos]
 # For `dx serve`. Nexus Mods' "Mod Manager Download" button opens these.
 url_schemes = ["nxm"]
