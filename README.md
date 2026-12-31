@@ -17,6 +17,7 @@
 - **Check for updates** to your mods, with links to the new versions.
 - **Spot problems**, such as mods that need a newer version of SMAPI, or another mod that's missing, disabled or too old.
 - **See what went wrong** the last time you played: mods that didn't load or had errors, and crashes.
+- **See which keys your mods use**, and which ones several mods share.
 - **Install from Nexus Mods** with the site's "Mod Manager Download" button. **Update All** goes through your outdated mods: press the button on each page, and the next one opens by itself.
 - **Find mods** in SMAPI's list of known mods, with warnings about broken and abandoned ones.
 - **Import and export** mods as zip files.

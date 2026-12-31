@@ -4,7 +4,9 @@ use crate::{
     downloads::{self, Downloads, Event, Progress, open_in_browser, open_page},
     launch_config,
     util::{ago, open_file},
-    views::{DownloadWindow, profile_menu::ProfileMenu, saves_screen::SavesScreen},
+    views::{
+        DownloadWindow, keys_list::KeysButton, profile_menu::ProfileMenu, saves_screen::SavesScreen,
+    },
 };
 use dioxus::{desktop::window, document::eval, prelude::*};
 use rfd::AsyncFileDialog;
@@ -480,6 +482,7 @@ fn Toolbar(list: ModList) -> Element {
                 class: "flex-1 min-w-0 flex flex-row items-center justify-end gap-2 text-sm text-base-content/60",
                 UpdateSummary { list }
             }
+            KeysButton { scan: list.scan }
         }
     }
 }

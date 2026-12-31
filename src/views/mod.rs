@@ -2,6 +2,7 @@ mod download_mods;
 mod farm_view;
 mod import;
 mod index;
+mod keys_list;
 mod mod_screen;
 mod profile_menu;
 mod saves_screen;
