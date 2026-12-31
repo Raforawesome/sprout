@@ -11,7 +11,7 @@
 
 - **Turn mods on and off** with a switch, or select several to change at once.
 - **Profiles** are named sets of enabled mods, such as one for multiplayer, that you can switch between.
-- **Saves** shows your farms and finds items in their chests, and can back farms up and restore them.
+- **Saves** shows your farms with their friends, crops and animals, finds items in their chests, and can back farms up and restore them.
 - **Play** starts the game with SMAPI.
 - **Install and update SMAPI** without leaving the app.
 - **Check for updates** to your mods, with links to the new versions.

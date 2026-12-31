@@ -5,6 +5,7 @@
 
 mod archive;
 pub mod catalog;
+mod crops;
 mod dependencies;
 mod error;
 mod farm;
@@ -28,9 +29,10 @@ pub mod updates;
 mod version;
 
 pub use archive::{Import, Replacement};
+pub use crops::Crop;
 pub use dependencies::{Reason, Unmet};
 pub use error::{Error, Result};
-pub use farm::{Building, Container, Depth, Farm, Friend, Item};
+pub use farm::{Animal, Bond, Building, Container, Depth, Farm, Friend, Item, Mood};
 pub use game::GameDir;
 pub use game_log::{GameLog, Trouble};
 pub use installer::Installer;
