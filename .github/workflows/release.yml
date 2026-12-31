@@ -99,6 +99,13 @@ jobs:
       - name: Build Release
         run: dx bundle --desktop --release --target ${{ matrix.target }} --package-types macos --out-dir bundle
 
+      # Without this, macOS calls downloaded copies damaged and won't open them. It
+      # isn't notarized, so macOS still asks before opening it.
+      - name: Sign the App
+        run: |
+          codesign --force --deep --sign - bundle/Sprout.app
+          codesign --verify --deep --strict bundle/Sprout.app
+
       - name: Package Artifact
         run: |
           cd bundle

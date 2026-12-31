@@ -17,6 +17,10 @@ icon = [
 # The licenses have to come with the app.
 resources = ["LICENSE", "THIRD_PARTY_LICENSES.txt"]
 
+[bundle.deb]
+# `dx bundle` doesn't look for these itself. `xdg-utils` opens Nexus Mods links.
+depends = ["libwebkit2gtk-4.1-0", "libgtk-3-0", "libxdo3", "libssl3", "xdg-utils"]
+
 [bundle.macos]
 # `dx bundle` ignores `url_schemes` below, so this file lists them again.
 info_plist_path = "packaging/Info.plist"
