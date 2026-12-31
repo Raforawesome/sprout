@@ -93,6 +93,8 @@ pub struct Settings {
     pub game_path: Option<PathBuf>,
     pub theme: Option<String>,
     pub header_rule: bool,
+    /// What [`crate::Key::share_id`] says of shared keys that are fine.
+    pub ignored_keys: Vec<String>,
 }
 
 impl Settings {

@@ -14,6 +14,7 @@ mod game;
 mod game_log;
 pub mod handoff;
 mod installer;
+mod keys;
 mod launch;
 mod library;
 mod link_handler;
@@ -36,6 +37,7 @@ pub use farm::{Animal, Bond, Building, Container, Depth, Farm, Friend, Item, Moo
 pub use game::GameDir;
 pub use game_log::{GameLog, Trouble};
 pub use installer::Installer;
+pub use keys::{Key, KeyUse};
 pub use library::{Location, Mod, ModId, ModLibrary, Problem, Scan};
 pub use link_handler::LinkHandler;
 pub use manifest::{Dependency, Manifest};
